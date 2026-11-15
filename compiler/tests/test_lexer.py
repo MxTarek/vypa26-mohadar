@@ -68,6 +68,32 @@ class LexerPositionTests(unittest.TestCase):
         self.assertEqual(token.kind, "IDENTIFIER")
         self.assertEqual(token.value, "While")
 
+    def test_read_integer_returns_digits_and_stops_at_next_character(self):
+        lexer = Lexer("1234;")
+
+        token = lexer.read_integer()
+
+        self.assertEqual(token.kind, "INTEGER")
+        self.assertEqual(token.value, "1234")
+        self.assertEqual(lexer.peek(), ";")
+
+    def test_zero_is_a_valid_integer(self):
+        lexer = Lexer("0")
+
+        self.assertEqual(lexer.read_integer().value, "0")
+
+    def test_integer_cannot_have_extra_leading_zeros(self):
+        lexer = Lexer("007")
+
+        with self.assertRaisesRegex(ValueError, "leading zeros"):
+            lexer.read_integer()
+
+    def test_integer_must_fit_signed_64_bit_range(self):
+        lexer = Lexer("9223372036854775808")
+
+        with self.assertRaisesRegex(ValueError, "too large"):
+            lexer.read_integer()
+
 
 if __name__ == "__main__":
     unittest.main()
