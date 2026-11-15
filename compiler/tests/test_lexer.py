@@ -1,6 +1,6 @@
 import unittest
 
-from compiler.lexer import Lexer
+from compiler.lexer import Lexer, LexerError
 
 
 class LexerPositionTests(unittest.TestCase):
@@ -85,13 +85,13 @@ class LexerPositionTests(unittest.TestCase):
     def test_integer_cannot_have_extra_leading_zeros(self):
         lexer = Lexer("007")
 
-        with self.assertRaisesRegex(ValueError, "leading zeros"):
+        with self.assertRaisesRegex(LexerError, "leading zeros"):
             lexer.read_integer()
 
     def test_integer_must_fit_signed_64_bit_range(self):
         lexer = Lexer("9223372036854775808")
 
-        with self.assertRaisesRegex(ValueError, "too large"):
+        with self.assertRaisesRegex(LexerError, "too large"):
             lexer.read_integer()
 
     def test_read_two_character_operators_as_one_token(self):
@@ -120,8 +120,52 @@ class LexerPositionTests(unittest.TestCase):
     def test_unrecognized_symbol_is_rejected(self):
         lexer = Lexer("&")
 
-        with self.assertRaisesRegex(ValueError, "unexpected symbol"):
+        with self.assertRaisesRegex(LexerError, "unexpected symbol"):
             lexer.read_operator_or_punctuation()
+
+    def test_tokenize_skips_line_and_block_comments(self):
+        lexer = Lexer("int/* field */ count; // done\nreturn")
+
+        tokens = lexer.tokenize()
+
+        self.assertEqual(
+            [(token.kind, token.value) for token in tokens],
+            [("KEYWORD", "int"), ("IDENTIFIER", "count"),
+             ("PUNCTUATION", ";"), ("KEYWORD", "return")],
+        )
+
+    def test_read_string_keeps_valid_escape_sequences(self):
+        lexer = Lexer('"line\\n\\t\\\\\\\" \\x000041"')
+
+        token = lexer.next_token()
+
+        self.assertEqual(token.kind, "STRING")
+        self.assertEqual(token.value, 'line\\n\\t\\\\\\\" \\x000041')
+        self.assertIsNone(lexer.next_token())
+
+    def test_unclosed_string_is_a_lexical_error(self):
+        lexer = Lexer('"not closed')
+
+        with self.assertRaisesRegex(LexerError, "not closed"):
+            lexer.tokenize()
+
+    def test_invalid_string_escape_is_a_lexical_error(self):
+        lexer = Lexer('"bad\\q"')
+
+        with self.assertRaisesRegex(LexerError, "invalid string escape"):
+            lexer.tokenize()
+
+    def test_hex_escape_must_have_six_digits(self):
+        lexer = Lexer('"\\x123"')
+
+        with self.assertRaisesRegex(LexerError, "six hexadecimal digits"):
+            lexer.tokenize()
+
+    def test_unclosed_block_comment_is_a_lexical_error(self):
+        lexer = Lexer("int /* not closed")
+
+        with self.assertRaisesRegex(LexerError, "block comment was not closed"):
+            lexer.tokenize()
 
 
 if __name__ == "__main__":

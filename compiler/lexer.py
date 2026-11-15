@@ -3,6 +3,10 @@
 from dataclasses import dataclass
 
 
+class LexerError(ValueError):
+    """An invalid character sequence was found in the source code."""
+
+
 @dataclass
 class Token:
     """A token's kind and the word or symbol found in the source."""
@@ -69,7 +73,7 @@ class Lexer:
             (first_character.isascii() and first_character.isalpha())
             or first_character == "_"
         ):
-            raise ValueError("identifier must start with a letter or underscore")
+            raise LexerError("identifier must start with a letter or underscore")
 
         start_position = self.position
         while True:
@@ -93,7 +97,7 @@ class Lexer:
         if first_character is None or not (
             first_character.isascii() and first_character.isdigit()
         ):
-            raise ValueError("integer literal must start with a digit")
+            raise LexerError("integer literal must start with a digit")
 
         start_position = self.position
         while True:
@@ -107,9 +111,9 @@ class Lexer:
 
         digits = self.source[start_position:self.position]
         if len(digits) > 1 and digits.startswith("0"):
-            raise ValueError("integer literal cannot have extra leading zeros")
+            raise LexerError("integer literal cannot have extra leading zeros")
         if int(digits) > self.MAX_INTEGER:
-            raise ValueError("integer literal is too large for a signed 64-bit value")
+            raise LexerError("integer literal is too large for a signed 64-bit value")
 
         return Token("INTEGER", digits)
 
@@ -127,4 +131,90 @@ class Lexer:
             self.advance()
             return Token(kind, character)
 
-        raise ValueError(f"unexpected symbol: {character!r}")
+        raise LexerError(f"unexpected symbol: {character!r}")
+
+    def skip_ignored_text(self) -> None:
+        """Skip whitespace and comments before the next token."""
+        while True:
+            self.skip_whitespace()
+
+            if self.source[self.position:self.position + 2] == "//":
+                while self.peek() not in (None, "\n", "\r"):
+                    self.advance()
+                continue
+
+            if self.source[self.position:self.position + 2] == "/*":
+                self.advance()
+                self.advance()
+                while self.peek() is not None and self.source[self.position:self.position + 2] != "*/":
+                    self.advance()
+                if self.peek() is None:
+                    raise LexerError("block comment was not closed")
+                self.advance()
+                self.advance()
+                continue
+
+            return
+
+    def read_string(self) -> Token:
+        """Read a quoted string and check its characters and escape sequences."""
+        if self.peek() != '"':
+            raise LexerError('string literal must start with a double quote')
+
+        self.advance()
+        value_start = self.position
+
+        while True:
+            character = self.peek()
+            if character is None:
+                raise LexerError("string literal was not closed")
+
+            if character == '"':
+                value = self.source[value_start:self.position]
+                self.advance()
+                return Token("STRING", value)
+
+            if character == "\\":
+                self.advance()
+                escape = self.peek()
+                if escape in ("n", "t", "\\", '"'):
+                    self.advance()
+                    continue
+                if escape == "x":
+                    self.advance()
+                    for _ in range(6):
+                        digit = self.peek()
+                        if digit is None or digit not in "0123456789abcdefABCDEF":
+                            raise LexerError("\\x escape must have six hexadecimal digits")
+                        self.advance()
+                    continue
+                raise LexerError(f"invalid string escape: {escape!r}")
+
+            if ord(character) <= 31:
+                raise LexerError("string literal contains a non-printable character")
+            self.advance()
+
+    def next_token(self) -> Token | None:
+        """Read the next token, or return None when the source has ended."""
+        self.skip_ignored_text()
+        character = self.peek()
+        if character is None:
+            return None
+
+        is_letter = character.isascii() and character.isalpha()
+        if is_letter or character == "_":
+            return self.read_identifier()
+        if character.isascii() and character.isdigit():
+            return self.read_integer()
+        if character == '"':
+            return self.read_string()
+        return self.read_operator_or_punctuation()
+
+    def tokenize(self) -> list[Token]:
+        """Read and return every token in the source, from start to end."""
+        tokens = []
+        while True:
+            token = self.next_token()
+            if token is None:
+                return tokens
+            tokens.append(token)
