@@ -94,6 +94,35 @@ class LexerPositionTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "too large"):
             lexer.read_integer()
 
+    def test_read_two_character_operators_as_one_token(self):
+        for symbol in ("<=", ">=", "==", "!=", "&&", "||"):
+            with self.subTest(symbol=symbol):
+                lexer = Lexer(symbol)
+
+                token = lexer.read_operator_or_punctuation()
+
+                self.assertEqual(token.kind, "OPERATOR")
+                self.assertEqual(token.value, symbol)
+                self.assertIsNone(lexer.peek())
+
+    def test_read_single_character_operators_and_punctuation(self):
+        for symbol in ("!", "*", "/", "+", "-", "<", ">", "=", ";", "(", "}"):
+            with self.subTest(symbol=symbol):
+                lexer = Lexer(symbol)
+
+                token = lexer.read_operator_or_punctuation()
+
+                expected_kind = Lexer.ONE_CHARACTER_SYMBOLS[symbol]
+                self.assertEqual(token.kind, expected_kind)
+                self.assertEqual(token.value, symbol)
+                self.assertIsNone(lexer.peek())
+
+    def test_unrecognized_symbol_is_rejected(self):
+        lexer = Lexer("&")
+
+        with self.assertRaisesRegex(ValueError, "unexpected symbol"):
+            lexer.read_operator_or_punctuation()
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -20,6 +20,25 @@ class Lexer:
         "class", "else", "if", "int", "new", "return",
         "string", "super", "this", "void", "while",
     }
+    TWO_CHARACTER_OPERATORS = {"<=", ">=", "==", "!=", "&&", "||"}
+    ONE_CHARACTER_SYMBOLS = {
+        "!": "OPERATOR",
+        "*": "OPERATOR",
+        "/": "OPERATOR",
+        "+": "OPERATOR",
+        "-": "OPERATOR",
+        "<": "OPERATOR",
+        ">": "OPERATOR",
+        "=": "ASSIGNMENT",
+        ".": "PUNCTUATION",
+        "(": "PUNCTUATION",
+        ")": "PUNCTUATION",
+        "{": "PUNCTUATION",
+        "}": "PUNCTUATION",
+        ":": "PUNCTUATION",
+        ";": "PUNCTUATION",
+        ",": "PUNCTUATION",
+    }
 
     def __init__(self, source: str):
         self.source = source
@@ -93,3 +112,19 @@ class Lexer:
             raise ValueError("integer literal is too large for a signed 64-bit value")
 
         return Token("INTEGER", digits)
+
+    def read_operator_or_punctuation(self) -> Token:
+        """Read one operator or punctuation symbol from the source."""
+        two_characters = self.source[self.position:self.position + 2]
+        if two_characters in self.TWO_CHARACTER_OPERATORS:
+            self.advance()
+            self.advance()
+            return Token("OPERATOR", two_characters)
+
+        character = self.peek()
+        if character in self.ONE_CHARACTER_SYMBOLS:
+            kind = self.ONE_CHARACTER_SYMBOLS[character]
+            self.advance()
+            return Token(kind, character)
+
+        raise ValueError(f"unexpected symbol: {character!r}")
