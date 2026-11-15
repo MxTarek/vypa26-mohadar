@@ -43,6 +43,31 @@ class LexerPositionTests(unittest.TestCase):
 
         self.assertIsNone(lexer.peek())
 
+    def test_read_identifier_returns_name(self):
+        lexer = Lexer("_shape2 ")
+
+        token = lexer.read_identifier()
+
+        self.assertEqual(token.kind, "IDENTIFIER")
+        self.assertEqual(token.value, "_shape2")
+        self.assertEqual(lexer.peek(), " ")
+
+    def test_read_identifier_marks_keyword(self):
+        lexer = Lexer("while")
+
+        token = lexer.read_identifier()
+
+        self.assertEqual(token.kind, "KEYWORD")
+        self.assertEqual(token.value, "while")
+
+    def test_keyword_matching_is_case_sensitive(self):
+        lexer = Lexer("While")
+
+        token = lexer.read_identifier()
+
+        self.assertEqual(token.kind, "IDENTIFIER")
+        self.assertEqual(token.value, "While")
+
 
 if __name__ == "__main__":
     unittest.main()

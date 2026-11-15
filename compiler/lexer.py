@@ -1,8 +1,23 @@
 """Small building blocks for the VYPlanguage lexer."""
 
+from dataclasses import dataclass
+
+
+@dataclass
+class Token:
+    """A token's kind and the word or symbol found in the source."""
+
+    kind: str
+    value: str
+
 
 class Lexer:
     """Keep track of the source text and the character being examined."""
+
+    KEYWORDS = {
+        "class", "else", "if", "int", "new", "return",
+        "string", "super", "this", "void", "while",
+    }
 
     def __init__(self, source: str):
         self.source = source
@@ -25,3 +40,28 @@ class Lexer:
         """Move past spaces, tabs, and line breaks before the next token."""
         while self.peek() in (" ", "\t", "\n", "\r"):
             self.advance()
+
+    def read_identifier(self) -> Token:
+        """Read a name and mark it as a keyword when the language defines it."""
+        first_character = self.peek()
+        if first_character is None or not (
+            (first_character.isascii() and first_character.isalpha())
+            or first_character == "_"
+        ):
+            raise ValueError("identifier must start with a letter or underscore")
+
+        start_position = self.position
+        while True:
+            character = self.peek()
+            is_name_character = character is not None and (
+                (character.isascii() and character.isalnum())
+                or character == "_"
+            )
+            if not is_name_character:
+                break
+            self.advance()
+
+        word = self.source[start_position:self.position]
+        if word in self.KEYWORDS:
+            return Token("KEYWORD", word)
+        return Token("IDENTIFIER", word)
