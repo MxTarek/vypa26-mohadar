@@ -13,3 +13,10 @@ class Lexer:
         if self.position >= len(self.source):
             return None
         return self.source[self.position]
+
+    def advance(self) -> str | None:
+        """Consume and return the current character, or return None at EOF."""
+        current = self.peek()
+        if current is not None:
+            self.position += 1
+        return current
