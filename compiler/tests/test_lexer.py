@@ -28,6 +28,21 @@ class LexerPositionTests(unittest.TestCase):
         self.assertIsNone(lexer.advance())
         self.assertEqual(lexer.position, 0)
 
+    def test_skip_whitespace_stops_before_next_character(self):
+        lexer = Lexer(" \t\r\nword")
+
+        lexer.skip_whitespace()
+
+        self.assertEqual(lexer.position, 4)
+        self.assertEqual(lexer.peek(), "w")
+
+    def test_skip_whitespace_handles_end_of_input(self):
+        lexer = Lexer(" \n")
+
+        lexer.skip_whitespace()
+
+        self.assertIsNone(lexer.peek())
+
 
 if __name__ == "__main__":
     unittest.main()

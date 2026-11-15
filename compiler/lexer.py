@@ -20,3 +20,8 @@ class Lexer:
         if current is not None:
             self.position += 1
         return current
+
+    def skip_whitespace(self) -> None:
+        """Move past spaces, tabs, and line breaks before the next token."""
+        while self.peek() in (" ", "\t", "\n", "\r"):
+            self.advance()
