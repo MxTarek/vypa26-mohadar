@@ -360,3 +360,15 @@ def check_local_declarations(symbols: dict) -> list[SemanticDiagnostic]:
             )
 
     return errors
+
+
+def find_variable_type(name: str, scopes: list[dict]) -> str | None:
+    """Find a variable's type, searching from the innermost scope outward.
+
+    `scopes` is an outer-to-inner list of name-to-type dictionaries. The result
+    is the nearest matching type, or None when no scope defines `name`.
+    """
+    for scope in reversed(scopes):
+        if name in scope:
+            return scope[name]
+    return None

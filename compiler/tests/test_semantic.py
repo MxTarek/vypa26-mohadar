@@ -8,6 +8,7 @@ from compiler.semantic import (
     check_parent_classes,
     collect_class_members,
     collect_global_symbols,
+    find_variable_type,
     check_local_declarations,
     name_error,
     type_error,
@@ -292,6 +293,23 @@ class LocalDeclarationTests(unittest.TestCase):
                 )
             ],
         )
+
+
+class VariableLookupTests(unittest.TestCase):
+    def test_finds_type_in_outer_scope(self):
+        scopes = [{"count": "int"}, {}]
+
+        self.assertEqual(find_variable_type("count", scopes), "int")
+
+    def test_inner_scope_shadows_outer_scope(self):
+        scopes = [{"count": "int"}, {"count": "string"}]
+
+        self.assertEqual(find_variable_type("count", scopes), "string")
+
+    def test_returns_none_for_unknown_name(self):
+        scopes = [{"count": "int"}, {}]
+
+        self.assertIsNone(find_variable_type("missing", scopes))
 
     def test_reports_main_with_parameters(self):
         symbols, _ = collect_global_symbols(parse("void main(int count) {}"))
