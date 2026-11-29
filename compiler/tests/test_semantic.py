@@ -1,20 +1,18 @@
 import unittest
 
-from compiler.semantic import SemanticNameError, TypeMismatchError
+from compiler.semantic import name_error, type_error
 
 
-class SemanticErrorTests(unittest.TestCase):
-    def test_type_error_uses_exit_code_13(self):
-        error = TypeMismatchError("cannot assign a string to an int")
+class SemanticDiagnosticTests(unittest.TestCase):
+    def test_type_error_returns_code_13_and_message(self):
+        error = type_error("cannot assign a string to an int")
 
-        self.assertEqual(error.exit_code, 13)
-        self.assertEqual(str(error), "cannot assign a string to an int")
+        self.assertEqual(error, (13, "cannot assign a string to an int"))
 
-    def test_name_error_uses_exit_code_14(self):
-        error = SemanticNameError("variable 'count' is not defined")
+    def test_name_error_returns_code_14_and_message(self):
+        error = name_error("variable 'count' is not defined")
 
-        self.assertEqual(error.exit_code, 14)
-        self.assertEqual(str(error), "variable 'count' is not defined")
+        self.assertEqual(error, (14, "variable 'count' is not defined"))
 
 
 if __name__ == "__main__":

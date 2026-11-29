@@ -1,17 +1,16 @@
-"""Error types shared by the VYPlanguage semantic checks."""
+"""Small helpers for reporting VYPlanguage semantic errors."""
+
+TYPE_ERROR_CODE = 13
+NAME_ERROR_CODE = 14
+
+SemanticDiagnostic = tuple[int, str]
 
 
-class SemanticError(ValueError):
-    """Base class for mistakes found after the parser accepts the program."""
+def type_error(message: str) -> SemanticDiagnostic:
+    """Return a message and code 13 for a type-checking problem."""
+    return (TYPE_ERROR_CODE, message)
 
 
-class TypeMismatchError(SemanticError):
-    """A type check failed; the compiler should report exit code 13."""
-
-    exit_code = 13
-
-
-class SemanticNameError(SemanticError):
-    """A name or declaration check failed; the compiler should report code 14."""
-
-    exit_code = 14
+def name_error(message: str) -> SemanticDiagnostic:
+    """Return a message and code 14 for a name or declaration problem."""
+    return (NAME_ERROR_CODE, message)
