@@ -5,6 +5,7 @@ from compiler.semantic import (
     check_main_function,
     check_inheritance_cycles,
     check_inherited_members,
+    check_expression_variables,
     check_parent_classes,
     collect_class_members,
     collect_global_symbols,
@@ -310,6 +311,38 @@ class VariableLookupTests(unittest.TestCase):
         scopes = [{"count": "int"}, {}]
 
         self.assertIsNone(find_variable_type("missing", scopes))
+
+    def test_expression_finds_undefined_variable(self):
+        expression = ("var", "missing")
+
+        self.assertEqual(
+            check_expression_variables(expression, [{}], "function 'main'"),
+            [(14, "variable 'missing' is not defined in function 'main'")],
+        )
+
+    def test_expression_checks_variables_on_both_sides_of_operator(self):
+        expression = ("binary", "+", ("var", "left"), ("var", "right"))
+
+        self.assertEqual(
+            check_expression_variables(expression, [{"left": "int"}], "function 'main'"),
+            [(14, "variable 'right' is not defined in function 'main'")],
+        )
+
+    def test_expression_checks_function_call_arguments(self):
+        expression = ("function_call_expr", "print", [("var", "missing")])
+
+        self.assertEqual(
+            check_expression_variables(expression, [{}], "function 'main'"),
+            [(14, "variable 'missing' is not defined in function 'main'")],
+        )
+
+    def test_expression_checks_object_used_for_field_access(self):
+        expression = ("field_access", ("var", "box"), "size")
+
+        self.assertEqual(
+            check_expression_variables(expression, [{}], "function 'main'"),
+            [(14, "variable 'box' is not defined in function 'main'")],
+        )
 
     def test_reports_main_with_parameters(self):
         symbols, _ = collect_global_symbols(parse("void main(int count) {}"))

@@ -372,3 +372,51 @@ def find_variable_type(name: str, scopes: list[dict]) -> str | None:
         if name in scope:
             return scope[name]
     return None
+
+
+def check_expression_variables(
+    expression: tuple,
+    scopes: list[dict],
+    context: str,
+) -> list[SemanticDiagnostic]:
+    """Find undefined local variables inside one parser expression tuple.
+
+    `expression` comes from the parser tree and `scopes` holds visible local
+    names. The result is a list of code/message pairs for missing variables.
+    """
+    expression_kind = expression[0]
+
+    if expression_kind == "var":
+        variable_name = expression[1]
+        if find_variable_type(variable_name, scopes) is None:
+            return [
+                name_error(
+                    f"variable {variable_name!r} is not defined in {context}"
+                )
+            ]
+        return []
+
+    if expression_kind == "binary":
+        errors = check_expression_variables(expression[2], scopes, context)
+        errors.extend(check_expression_variables(expression[3], scopes, context))
+        return errors
+
+    if expression_kind in ("unary", "cast"):
+        return check_expression_variables(expression[-1], scopes, context)
+
+    if expression_kind == "field_access":
+        return check_expression_variables(expression[1], scopes, context)
+
+    if expression_kind == "function_call_expr":
+        errors = []
+        for argument in expression[2]:
+            errors.extend(check_expression_variables(argument, scopes, context))
+        return errors
+
+    if expression_kind == "method_call_expr":
+        errors = check_expression_variables(expression[1], scopes, context)
+        for argument in expression[3]:
+            errors.extend(check_expression_variables(argument, scopes, context))
+        return errors
+
+    return []
