@@ -1010,6 +1010,38 @@ class MemberAccessTests(unittest.TestCase):
             ],
         )
 
+    def test_rejects_member_access_on_a_function_result_outside_a_method(self):
+        source = """
+        class Box : Object { int size; }
+        Box make(void) { return new Box; }
+        void main(void) { make().size = 1; }
+        """
+        symbols, _ = collect_global_symbols(parse(source))
+        symbols, _ = collect_class_members(symbols)
+
+        self.assertEqual(
+            check_local_names(symbols),
+            [
+                (14, "member access in function 'main' must start from an object variable")
+            ],
+        )
+
+    def test_rejects_chained_member_access_outside_a_method(self):
+        source = """
+        class Child : Object { int size; }
+        class Box : Object { Child child; }
+        void main(void) { Box box; box.child.size = 1; }
+        """
+        symbols, _ = collect_global_symbols(parse(source))
+        symbols, _ = collect_class_members(symbols)
+
+        self.assertEqual(
+            check_local_names(symbols),
+            [
+                (14, "member access in function 'main' must start from an object variable")
+            ],
+        )
+
     def test_reports_missing_field_on_object(self):
         source = "class Box : Object {} void main(void) { Box box; box.missing = 1; }"
         symbols, _ = collect_global_symbols(parse(source))

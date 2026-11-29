@@ -882,6 +882,15 @@ def _check_member_receiver(
                 f"member access in {context} must use this or super directly"
             )
         ]
+    if (
+        current_class is None
+        and expression[0] not in ("var", "this", "super")
+    ):
+        return None, [
+            name_error(
+                f"member access in {context} must start from an object variable"
+            )
+        ]
 
     object_type = get_expression_type(expression, scopes, symbols, current_class)
     if object_type is None:
