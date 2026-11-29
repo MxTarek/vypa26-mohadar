@@ -1239,3 +1239,24 @@ def check_local_names(symbols: dict) -> list[SemanticDiagnostic]:
             errors.extend(_check_type_name(data_type, class_names, context))
 
     return errors
+
+
+def analyze_semantics(program: tuple) -> tuple[dict, list[SemanticDiagnostic]]:
+    """Run every semantic check for the parsed program and return its symbols.
+
+    The parser supplies `program`. The symbol table passes from global
+    definitions to class members and then to the body checks; all diagnostics
+    are returned together for the compiler driver.
+    """
+    symbols, errors = collect_global_symbols(program)
+
+    symbols, member_errors = collect_class_members(symbols)
+    errors.extend(member_errors)
+
+    errors.extend(check_main_function(symbols))
+    errors.extend(check_parent_classes(symbols))
+    errors.extend(check_inheritance_cycles(symbols))
+    errors.extend(check_inherited_members(symbols))
+    errors.extend(check_local_names(symbols))
+
+    return symbols, errors

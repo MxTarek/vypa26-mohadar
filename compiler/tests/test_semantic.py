@@ -3,6 +3,7 @@ import unittest
 from compiler.parser import parse
 from compiler.semantic import (
     BUILTIN_FUNCTION_NAMES,
+    analyze_semantics,
     check_main_function,
     check_inheritance_cycles,
     check_inherited_members,
@@ -99,6 +100,34 @@ class MainFunctionTests(unittest.TestCase):
         symbols, _ = collect_global_symbols(parse("void main(void) {}"))
 
         self.assertEqual(check_main_function(symbols), [])
+
+
+class SemanticAnalysisTests(unittest.TestCase):
+    def test_runs_all_semantic_checks_and_returns_symbol_table(self):
+        program = parse(
+            'class Child : Missing {} int count(void) { return "wrong"; } '
+            'int main(int argument) { return 0; }'
+        )
+
+        symbols, errors = analyze_semantics(program)
+
+        self.assertIn("Child", symbols["classes"])
+        self.assertEqual(
+            errors,
+            [
+                (14, "main must have signature void main(void)"),
+                (14, "class 'Child' extends unknown class 'Missing'"),
+                (13, "return value in function 'count' has type 'string', "
+                 "expected 'int'"),
+            ],
+        )
+
+    def test_accepts_a_valid_program(self):
+        program = parse("class Box : Object { int size; } void main(void) {}")
+
+        _, errors = analyze_semantics(program)
+
+        self.assertEqual(errors, [])
 
     def test_reports_missing_main(self):
         symbols, _ = collect_global_symbols(parse("int add(int a, int b) { return a + b; }"))
