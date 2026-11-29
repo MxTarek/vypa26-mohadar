@@ -689,6 +689,67 @@ class ExpressionTypeTests(unittest.TestCase):
         )
 
 
+class CallArgumentTests(unittest.TestCase):
+    def _check_source(self, source):
+        symbols, _ = collect_global_symbols(parse(source))
+        symbols, _ = collect_class_members(symbols)
+        return check_local_names(symbols)
+
+    def test_checks_user_function_argument_count(self):
+        source = "int add(int left, int right) { return left + right; } void main(void) { add(1); }"
+
+        self.assertEqual(
+            self._check_source(source),
+            [(13, "function 'add' expects 2 arguments but got 1")],
+        )
+
+    def test_checks_user_function_argument_type(self):
+        source = 'void use(int number) {} void main(void) { use("text"); }'
+
+        self.assertEqual(
+            self._check_source(source),
+            [(13, "argument 1 of function 'use' expects 'int' but got 'string'")],
+        )
+
+    def test_accepts_a_subclass_as_an_object_argument(self):
+        source = """
+        class Base : Object {}
+        class Child : Base {}
+        void use(Base value) {}
+        void main(void) { Child child; use(child); }
+        """
+
+        self.assertEqual(self._check_source(source), [])
+
+    def test_checks_method_arguments(self):
+        source = """
+        class Box : Object { void setSize(int size) {} }
+        void main(void) { Box box; box.setSize(); }
+        """
+
+        self.assertEqual(
+            self._check_source(source),
+            [(13, "method 'setSize' expects 1 arguments but got 0")],
+        )
+
+    def test_checks_builtin_signatures(self):
+        source = 'void main(void) { length(1); readInt("extra"); print(); }'
+
+        self.assertEqual(
+            self._check_source(source),
+            [
+                (13, "argument 1 of function 'length' expects 'string' but got 'int'"),
+                (13, "function 'readInt' expects 0 arguments but got 1"),
+                (13, "function 'print' expects at least 1 argument but got 0"),
+            ],
+        )
+
+    def test_print_accepts_multiple_primitive_arguments(self):
+        source = 'void main(void) { print("value=", 3); }'
+
+        self.assertEqual(self._check_source(source), [])
+
+
 class MemberAccessTests(unittest.TestCase):
     def test_accepts_members_found_on_a_parent_class(self):
         source = """

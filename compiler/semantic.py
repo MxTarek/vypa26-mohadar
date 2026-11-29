@@ -10,6 +10,12 @@ BUILTIN_FUNCTION_RETURN_TYPES = {
     "length": "int",
     "subStr": "string",
 }
+BUILTIN_FUNCTION_PARAMETER_TYPES = {
+    "readInt": [],
+    "readString": [],
+    "length": ["string"],
+    "subStr": ["string", "int", "int"],
+}
 
 SemanticDiagnostic = tuple[int, str]
 
@@ -295,6 +301,85 @@ def find_method(
     return None
 
 
+def _is_subclass_of(class_name: str, expected_class: str, symbols: dict) -> bool:
+    """Check whether a class is the expected class or one of its descendants."""
+    current_class = class_name
+    visited_classes = set()
+    while current_class in symbols["classes"]:
+        if current_class == expected_class:
+            return True
+        if current_class in visited_classes:
+            return False
+        visited_classes.add(current_class)
+        current_class = symbols["classes"][current_class]["parent"]
+        if current_class is None:
+            return False
+    return False
+
+
+def _check_call_arguments(
+    callable_name: str,
+    arguments: list,
+    parameters: list[str],
+    scopes: list[dict],
+    symbols: dict,
+    callable_kind: str,
+    current_class: str | None = None,
+    variadic_primitive: bool = False,
+) -> list[SemanticDiagnostic]:
+    """Compare call arguments with the parameter types from a symbol record."""
+    errors = []
+    actual_count = len(arguments)
+    expected_count = len(parameters)
+
+    if variadic_primitive:
+        if actual_count == 0:
+            errors.append(
+                type_error("function 'print' expects at least 1 argument but got 0")
+            )
+    elif actual_count != expected_count:
+        errors.append(
+            type_error(
+                f"{callable_kind} {callable_name!r} expects {expected_count} arguments "
+                f"but got {actual_count}"
+            )
+        )
+
+    for index, (argument, expected_type) in enumerate(
+        zip(arguments, parameters), start=1
+    ):
+        actual_type = get_expression_type(
+            argument, scopes, symbols, current_class
+        )
+        if actual_type is None:
+            continue
+        is_compatible = actual_type == expected_type
+        if expected_type in symbols["classes"] and actual_type in symbols["classes"]:
+            is_compatible = _is_subclass_of(actual_type, expected_type, symbols)
+        if not is_compatible:
+            errors.append(
+                type_error(
+                    f"argument {index} of {callable_kind} {callable_name!r} "
+                    f"expects {expected_type!r} but got {actual_type!r}"
+                )
+            )
+
+    if variadic_primitive:
+        for index, argument in enumerate(arguments, start=1):
+            actual_type = get_expression_type(
+                argument, scopes, symbols, current_class
+            )
+            if actual_type is not None and actual_type not in ("int", "string"):
+                errors.append(
+                    type_error(
+                        f"argument {index} of function 'print' must be int or string, "
+                        f"but got {actual_type!r}"
+                    )
+                )
+
+    return errors
+
+
 def get_expression_type(
     expression: tuple,
     scopes: list[dict],
@@ -467,15 +552,52 @@ def check_expression_names(
     if expression_kind == "function_call_expr":
         errors = []
         function_name = expression[1]
+        arguments = expression[2]
         if function_name not in function_names:
             errors.append(name_error(f"function {function_name!r} is not defined"))
-        for argument in expression[2]:
+        for argument in arguments:
             errors.extend(
                 check_expression_names(
                     argument, scopes, function_names, class_names, context,
                     symbols, current_class,
                 )
             )
+        if symbols is not None:
+            function = symbols["functions"].get(function_name)
+            if function is not None:
+                parameter_types = [
+                    parameter[1] for parameter in function["parameters"]
+                ]
+                errors.extend(
+                    _check_call_arguments(
+                        function_name,
+                        arguments,
+                        parameter_types,
+                        scopes,
+                        symbols,
+                        "function",
+                        current_class,
+                    )
+                )
+            elif function_name == "print":
+                errors.extend(
+                    _check_call_arguments(
+                        function_name, arguments, [], scopes, symbols,
+                        "function", current_class, variadic_primitive=True,
+                    )
+                )
+            elif function_name in BUILTIN_FUNCTION_PARAMETER_TYPES:
+                errors.extend(
+                    _check_call_arguments(
+                        function_name,
+                        arguments,
+                        BUILTIN_FUNCTION_PARAMETER_TYPES[function_name],
+                        scopes,
+                        symbols,
+                        "function",
+                        current_class,
+                    )
+                )
         return errors
 
     if expression_kind == "method_call_expr":
@@ -491,12 +613,29 @@ def check_expression_names(
                 object_expression, scopes, symbols, current_class, context, "method"
             )
             errors.extend(receiver_errors)
-            if object_type is not None and find_method(object_type, method_name, symbols) is None:
-                errors.append(
-                    name_error(
-                        f"method {method_name!r} is not defined in class {object_type!r}"
+            if object_type is not None:
+                method = find_method(object_type, method_name, symbols)
+                if method is None:
+                    errors.append(
+                        name_error(
+                            f"method {method_name!r} is not defined in class {object_type!r}"
+                        )
                     )
-                )
+                else:
+                    parameter_types = [
+                        parameter[1] for parameter in method["parameters"]
+                    ]
+                    errors.extend(
+                        _check_call_arguments(
+                            method_name,
+                            arguments,
+                            parameter_types,
+                            scopes,
+                            symbols,
+                            "method",
+                            current_class,
+                        )
+                    )
         for argument in arguments:
             errors.extend(
                 check_expression_names(
@@ -702,16 +841,17 @@ def _check_statement_names(
                 )
 
         elif statement_kind == "function_call":
-            function_name = statement[1]
-            if function_name not in function_names:
-                errors.append(name_error(f"function {function_name!r} is not defined"))
-            for argument in statement[2]:
-                errors.extend(
-                    check_expression_names(
-                        argument, scopes, function_names, class_names, context,
-                        symbols, current_class,
-                    )
+            errors.extend(
+                check_expression_names(
+                    ("function_call_expr", statement[1], statement[2]),
+                    scopes,
+                    function_names,
+                    class_names,
+                    context,
+                    symbols,
+                    current_class,
                 )
+            )
 
         elif statement_kind == "method_call":
             errors.extend(
