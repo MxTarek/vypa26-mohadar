@@ -8,6 +8,7 @@ from compiler.semantic import (
     check_parent_classes,
     collect_class_members,
     collect_global_symbols,
+    check_local_declarations,
     name_error,
     type_error,
 )
@@ -223,6 +224,73 @@ class ClassSymbolTests(unittest.TestCase):
         self.assertEqual(
             check_inherited_members(symbols),
             [(13, "method 'toString' in class 'Box' has an incompatible override signature")],
+        )
+
+
+class LocalDeclarationTests(unittest.TestCase):
+    def test_reports_duplicate_local_in_same_scope(self):
+        source = "void main(void) { int count; int count; }"
+        symbols, _ = collect_global_symbols(parse(source))
+        symbols, _ = collect_class_members(symbols)
+
+        self.assertEqual(
+            check_local_declarations(symbols),
+            [(14, "duplicate variable 'count' in function 'main'")],
+        )
+
+    def test_reports_local_with_same_name_as_parameter(self):
+        source = "void main(int count) { int count; }"
+        symbols, _ = collect_global_symbols(parse(source))
+        symbols, _ = collect_class_members(symbols)
+
+        self.assertEqual(
+            check_local_declarations(symbols),
+            [(14, "duplicate variable 'count' in function 'main'")],
+        )
+
+    def test_allows_shadowing_in_nested_block(self):
+        source = "void main(void) { int count; { int count; } }"
+        symbols, _ = collect_global_symbols(parse(source))
+        symbols, _ = collect_class_members(symbols)
+
+        self.assertEqual(check_local_declarations(symbols), [])
+
+    def test_each_if_branch_and_loop_has_its_own_scope(self):
+        source = """
+        void main(void) {
+            int count;
+            if (1) { int count; } else { int count; }
+            while (1) { int count; }
+        }
+        """
+        symbols, _ = collect_global_symbols(parse(source))
+        symbols, _ = collect_class_members(symbols)
+
+        self.assertEqual(check_local_declarations(symbols), [])
+
+    def test_reports_duplicate_parameters(self):
+        source = "void main(int count, int count) {}"
+        symbols, _ = collect_global_symbols(parse(source))
+        symbols, _ = collect_class_members(symbols)
+
+        self.assertEqual(
+            check_local_declarations(symbols),
+            [(14, "duplicate variable 'count' in function 'main'")],
+        )
+
+    def test_reports_local_name_that_conflicts_with_class(self):
+        source = "class Box : Object {} void main(void) { int Box; }"
+        symbols, _ = collect_global_symbols(parse(source))
+        symbols, _ = collect_class_members(symbols)
+
+        self.assertEqual(
+            check_local_declarations(symbols),
+            [
+                (
+                    14,
+                    "variable 'Box' in function 'main' conflicts with a function or class name",
+                )
+            ],
         )
 
     def test_reports_main_with_parameters(self):

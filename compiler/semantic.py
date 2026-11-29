@@ -238,3 +238,125 @@ def check_inherited_members(symbols: dict) -> list[SemanticDiagnostic]:
             parent_name = parent_info["parent"]
 
     return errors
+
+
+def _check_statement_scope(
+    statements: list,
+    scope_names: set,
+    global_names: set,
+    context: str,
+) -> list[SemanticDiagnostic]:
+    """Read one block's statements and return duplicate-name diagnostics.
+
+    `scope_names` contains names already declared in this block. Each nested
+    block gets a fresh set, which allows it to shadow names from the outer one.
+    """
+    errors = []
+
+    for statement in statements:
+        if statement[0] == "var_def":
+            for variable_name in statement[2]:
+                if variable_name in scope_names:
+                    errors.append(
+                        name_error(
+                            f"duplicate variable {variable_name!r} in {context}"
+                        )
+                    )
+                elif variable_name in global_names:
+                    errors.append(
+                        name_error(
+                            f"variable {variable_name!r} in {context} "
+                            "conflicts with a function or class name"
+                        )
+                    )
+                scope_names.add(variable_name)
+
+        elif statement[0] == "block":
+            errors.extend(
+                _check_statement_scope(statement[1], set(), global_names, context)
+            )
+
+        elif statement[0] == "if_else":
+            errors.extend(
+                _check_statement_scope(statement[2], set(), global_names, context)
+            )
+            errors.extend(
+                _check_statement_scope(statement[3], set(), global_names, context)
+            )
+
+        elif statement[0] == "while":
+            errors.extend(
+                _check_statement_scope(statement[2], set(), global_names, context)
+            )
+
+    return errors
+
+
+def _check_callable_scope(
+    parameters: list,
+    body: list,
+    global_names: set,
+    context: str,
+) -> list[SemanticDiagnostic]:
+    """Read one function/method signature and body, returning name diagnostics.
+
+    Parameters and declarations in the function body share `scope_names`;
+    nested blocks are checked separately by `_check_statement_scope`.
+    """
+    errors = []
+    scope_names = set()
+
+    for parameter in parameters:
+        parameter_name = parameter[2]
+        if parameter_name in scope_names:
+            errors.append(
+                name_error(f"duplicate variable {parameter_name!r} in {context}")
+            )
+        elif parameter_name in global_names:
+            errors.append(
+                name_error(
+                    f"variable {parameter_name!r} in {context} "
+                    "conflicts with a function or class name"
+                )
+            )
+        scope_names.add(parameter_name)
+
+    errors.extend(
+        _check_statement_scope(body, scope_names, global_names, context)
+    )
+    return errors
+
+
+def check_local_declarations(symbols: dict) -> list[SemanticDiagnostic]:
+    """Check parameter/local names in every function and class method.
+
+    `symbols` is the table from the global and class-member collectors. The
+    result lists duplicate declarations and names that conflict with globals.
+    """
+    errors = []
+    global_names = set(symbols["functions"]) | set(symbols["classes"])
+
+    for function_name, function_info in symbols["functions"].items():
+        context = f"function {function_name!r}"
+        errors.extend(
+            _check_callable_scope(
+                function_info["parameters"],
+                function_info["body"],
+                global_names,
+                context,
+            )
+        )
+
+    for class_name, class_info in symbols["classes"].items():
+        for method_name, method_info in class_info["methods"].items():
+            context = f"method {class_name}.{method_name}"
+            errors.extend(
+                _check_callable_scope(
+                    method_info["parameters"],
+                    method_info["body"],
+                    global_names,
+                    context,
+                )
+            )
+
+    return errors
