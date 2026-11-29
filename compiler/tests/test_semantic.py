@@ -11,6 +11,8 @@ from compiler.semantic import (
     collect_class_members,
     collect_global_symbols,
     check_local_names,
+    find_field_type,
+    find_method,
     find_variable_type,
     name_error,
     type_error,
@@ -213,6 +215,49 @@ class ClassSymbolTests(unittest.TestCase):
         symbols, _ = collect_class_members(symbols)
 
         self.assertEqual(check_inherited_members(symbols), [])
+
+    def test_finds_a_field_on_its_class(self):
+        source = "class Box : Object { int size; }"
+        symbols, _ = collect_global_symbols(parse(source))
+        symbols, _ = collect_class_members(symbols)
+
+        self.assertEqual(find_field_type("Box", "size", symbols), "int")
+
+    def test_finds_an_inherited_field(self):
+        source = "class Base : Object { string name; } class Child : Base {}"
+        symbols, _ = collect_global_symbols(parse(source))
+        symbols, _ = collect_class_members(symbols)
+
+        self.assertEqual(find_field_type("Child", "name", symbols), "string")
+
+    def test_returns_none_for_a_missing_field(self):
+        symbols, _ = collect_global_symbols(parse("class Box : Object {}"))
+        symbols, _ = collect_class_members(symbols)
+
+        self.assertIsNone(find_field_type("Box", "missing", symbols))
+
+    def test_finds_a_method_on_its_class(self):
+        source = "class Box : Object { int size(void) { return 1; } }"
+        symbols, _ = collect_global_symbols(parse(source))
+        symbols, _ = collect_class_members(symbols)
+
+        self.assertEqual(
+            find_method("Box", "size", symbols)["return_type"],
+            "int",
+        )
+
+    def test_finds_an_inherited_method(self):
+        source = "class Base : Object { int size(void) { return 1; } } class Child : Base {}"
+        symbols, _ = collect_global_symbols(parse(source))
+        symbols, _ = collect_class_members(symbols)
+
+        self.assertEqual(find_method("Child", "size", symbols)["return_type"], "int")
+
+    def test_returns_none_for_a_missing_method(self):
+        symbols, _ = collect_global_symbols(parse("class Box : Object {}"))
+        symbols, _ = collect_class_members(symbols)
+
+        self.assertIsNone(find_method("Box", "missing", symbols))
 
     def test_rejects_method_override_with_different_types(self):
         source = """

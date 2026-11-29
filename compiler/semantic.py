@@ -242,6 +242,52 @@ def check_inherited_members(symbols: dict) -> list[SemanticDiagnostic]:
     return errors
 
 
+def find_field_type(
+    class_name: str,
+    field_name: str,
+    symbols: dict,
+) -> str | None:
+    """Find a field's type in a class or its parents, or return None.
+
+    `symbols` is the class table after member collection. The first match is
+    the closest declaration to `class_name`.
+    """
+    classes = symbols["classes"]
+    visited_classes = set()
+
+    while class_name in classes and class_name not in visited_classes:
+        visited_classes.add(class_name)
+        class_info = classes[class_name]
+        if field_name in class_info["fields"]:
+            return class_info["fields"][field_name]
+        class_name = class_info["parent"]
+
+    return None
+
+
+def find_method(
+    class_name: str,
+    method_name: str,
+    symbols: dict,
+) -> dict | None:
+    """Find a method record in a class or its parents, or return None.
+
+    `symbols` is the class table after member collection. The first match is
+    the closest declaration, so an overriding method is returned first.
+    """
+    classes = symbols["classes"]
+    visited_classes = set()
+
+    while class_name in classes and class_name not in visited_classes:
+        visited_classes.add(class_name)
+        class_info = classes[class_name]
+        if method_name in class_info["methods"]:
+            return class_info["methods"][method_name]
+        class_name = class_info["parent"]
+
+    return None
+
+
 def find_variable_type(name: str, scopes: list[dict]) -> str | None:
     """Find a variable's type, searching from the innermost scope outward.
 
