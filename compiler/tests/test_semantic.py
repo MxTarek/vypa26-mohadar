@@ -9,9 +9,8 @@ from compiler.semantic import (
     check_parent_classes,
     collect_class_members,
     collect_global_symbols,
+    check_local_names,
     find_variable_type,
-    check_local_declarations,
-    check_variable_references,
     name_error,
     type_error,
 )
@@ -107,6 +106,14 @@ class MainFunctionTests(unittest.TestCase):
 
     def test_reports_main_with_wrong_return_type(self):
         symbols, _ = collect_global_symbols(parse("int main(void) { return 0; }"))
+
+        self.assertEqual(
+            check_main_function(symbols),
+            [(14, "main must have signature void main(void)")],
+        )
+
+    def test_reports_main_with_parameters(self):
+        symbols, _ = collect_global_symbols(parse("void main(int count) {}"))
 
         self.assertEqual(
             check_main_function(symbols),
@@ -237,7 +244,7 @@ class LocalDeclarationTests(unittest.TestCase):
         symbols, _ = collect_class_members(symbols)
 
         self.assertEqual(
-            check_local_declarations(symbols),
+            check_local_names(symbols),
             [(14, "duplicate variable 'count' in function 'main'")],
         )
 
@@ -247,7 +254,7 @@ class LocalDeclarationTests(unittest.TestCase):
         symbols, _ = collect_class_members(symbols)
 
         self.assertEqual(
-            check_local_declarations(symbols),
+            check_local_names(symbols),
             [(14, "duplicate variable 'count' in function 'main'")],
         )
 
@@ -256,7 +263,7 @@ class LocalDeclarationTests(unittest.TestCase):
         symbols, _ = collect_global_symbols(parse(source))
         symbols, _ = collect_class_members(symbols)
 
-        self.assertEqual(check_local_declarations(symbols), [])
+        self.assertEqual(check_local_names(symbols), [])
 
     def test_each_if_branch_and_loop_has_its_own_scope(self):
         source = """
@@ -269,7 +276,7 @@ class LocalDeclarationTests(unittest.TestCase):
         symbols, _ = collect_global_symbols(parse(source))
         symbols, _ = collect_class_members(symbols)
 
-        self.assertEqual(check_local_declarations(symbols), [])
+        self.assertEqual(check_local_names(symbols), [])
 
     def test_reports_duplicate_parameters(self):
         source = "void main(int count, int count) {}"
@@ -277,7 +284,7 @@ class LocalDeclarationTests(unittest.TestCase):
         symbols, _ = collect_class_members(symbols)
 
         self.assertEqual(
-            check_local_declarations(symbols),
+            check_local_names(symbols),
             [(14, "duplicate variable 'count' in function 'main'")],
         )
 
@@ -287,7 +294,7 @@ class LocalDeclarationTests(unittest.TestCase):
         symbols, _ = collect_class_members(symbols)
 
         self.assertEqual(
-            check_local_declarations(symbols),
+            check_local_names(symbols),
             [
                 (
                     14,
@@ -345,6 +352,10 @@ class VariableLookupTests(unittest.TestCase):
             [(14, "variable 'box' is not defined in function 'main'")],
         )
 
+    def test_expression_check_rejects_an_unknown_tree_kind(self):
+        with self.assertRaisesRegex(ValueError, "unsupported expression kind"):
+            check_expression_variables(("new_expression_kind",), [{}], "test")
+
 
 class VariableReferenceTests(unittest.TestCase):
     def test_accepts_variable_declared_before_use(self):
@@ -352,7 +363,7 @@ class VariableReferenceTests(unittest.TestCase):
         symbols, _ = collect_global_symbols(parse(source))
         symbols, _ = collect_class_members(symbols)
 
-        self.assertEqual(check_variable_references(symbols), [])
+        self.assertEqual(check_local_names(symbols), [])
 
     def test_reports_undefined_assignment_target(self):
         source = "void main(void) { count = 1; }"
@@ -360,7 +371,7 @@ class VariableReferenceTests(unittest.TestCase):
         symbols, _ = collect_class_members(symbols)
 
         self.assertEqual(
-            check_variable_references(symbols),
+            check_local_names(symbols),
             [(14, "variable 'count' is not defined in function 'main'")],
         )
 
@@ -370,7 +381,7 @@ class VariableReferenceTests(unittest.TestCase):
         symbols, _ = collect_class_members(symbols)
 
         self.assertEqual(
-            check_variable_references(symbols),
+            check_local_names(symbols),
             [(14, "variable 'missing' is not defined in function 'main'")],
         )
 
@@ -380,7 +391,7 @@ class VariableReferenceTests(unittest.TestCase):
         symbols, _ = collect_class_members(symbols)
 
         self.assertEqual(
-            check_variable_references(symbols),
+            check_local_names(symbols),
             [(14, "variable 'count' is not defined in function 'main'")],
         )
 
@@ -390,17 +401,23 @@ class VariableReferenceTests(unittest.TestCase):
         symbols, _ = collect_class_members(symbols)
 
         self.assertEqual(
-            check_variable_references(symbols),
+            check_local_names(symbols),
             [(14, "variable 'count' is not defined in function 'main'")],
         )
 
-    def test_reports_main_with_parameters(self):
-        symbols, _ = collect_global_symbols(parse("void main(int count) {}"))
+    def test_statement_check_rejects_an_unknown_tree_kind(self):
+        symbols = {
+            "functions": {
+                "main": {
+                    "parameters": [],
+                    "body": [("new_statement_kind",)],
+                }
+            },
+            "classes": {},
+        }
 
-        self.assertEqual(
-            check_main_function(symbols),
-            [(14, "main must have signature void main(void)")],
-        )
+        with self.assertRaisesRegex(ValueError, "unsupported statement kind"):
+            check_local_names(symbols)
 
 
 if __name__ == "__main__":

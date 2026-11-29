@@ -240,128 +240,6 @@ def check_inherited_members(symbols: dict) -> list[SemanticDiagnostic]:
     return errors
 
 
-def _check_statement_scope(
-    statements: list,
-    scope_names: set,
-    global_names: set,
-    context: str,
-) -> list[SemanticDiagnostic]:
-    """Read one block's statements and return duplicate-name diagnostics.
-
-    `scope_names` contains names already declared in this block. Each nested
-    block gets a fresh set, which allows it to shadow names from the outer one.
-    """
-    errors = []
-
-    for statement in statements:
-        if statement[0] == "var_def":
-            for variable_name in statement[2]:
-                if variable_name in scope_names:
-                    errors.append(
-                        name_error(
-                            f"duplicate variable {variable_name!r} in {context}"
-                        )
-                    )
-                elif variable_name in global_names:
-                    errors.append(
-                        name_error(
-                            f"variable {variable_name!r} in {context} "
-                            "conflicts with a function or class name"
-                        )
-                    )
-                scope_names.add(variable_name)
-
-        elif statement[0] == "block":
-            errors.extend(
-                _check_statement_scope(statement[1], set(), global_names, context)
-            )
-
-        elif statement[0] == "if_else":
-            errors.extend(
-                _check_statement_scope(statement[2], set(), global_names, context)
-            )
-            errors.extend(
-                _check_statement_scope(statement[3], set(), global_names, context)
-            )
-
-        elif statement[0] == "while":
-            errors.extend(
-                _check_statement_scope(statement[2], set(), global_names, context)
-            )
-
-    return errors
-
-
-def _check_callable_scope(
-    parameters: list,
-    body: list,
-    global_names: set,
-    context: str,
-) -> list[SemanticDiagnostic]:
-    """Read one function/method signature and body, returning name diagnostics.
-
-    Parameters and declarations in the function body share `scope_names`;
-    nested blocks are checked separately by `_check_statement_scope`.
-    """
-    errors = []
-    scope_names = set()
-
-    for parameter in parameters:
-        parameter_name = parameter[2]
-        if parameter_name in scope_names:
-            errors.append(
-                name_error(f"duplicate variable {parameter_name!r} in {context}")
-            )
-        elif parameter_name in global_names:
-            errors.append(
-                name_error(
-                    f"variable {parameter_name!r} in {context} "
-                    "conflicts with a function or class name"
-                )
-            )
-        scope_names.add(parameter_name)
-
-    errors.extend(
-        _check_statement_scope(body, scope_names, global_names, context)
-    )
-    return errors
-
-
-def check_local_declarations(symbols: dict) -> list[SemanticDiagnostic]:
-    """Check parameter/local names in every function and class method.
-
-    `symbols` is the table from the global and class-member collectors. The
-    result lists duplicate declarations and names that conflict with globals.
-    """
-    errors = []
-    global_names = set(symbols["functions"]) | set(symbols["classes"])
-
-    for function_name, function_info in symbols["functions"].items():
-        context = f"function {function_name!r}"
-        errors.extend(
-            _check_callable_scope(
-                function_info["parameters"],
-                function_info["body"],
-                global_names,
-                context,
-            )
-        )
-
-    for class_name, class_info in symbols["classes"].items():
-        for method_name, method_info in class_info["methods"].items():
-            context = f"method {class_name}.{method_name}"
-            errors.extend(
-                _check_callable_scope(
-                    method_info["parameters"],
-                    method_info["body"],
-                    global_names,
-                    context,
-                )
-            )
-
-    return errors
-
-
 def find_variable_type(name: str, scopes: list[dict]) -> str | None:
     """Find a variable's type, searching from the innermost scope outward.
 
@@ -419,15 +297,19 @@ def check_expression_variables(
             errors.extend(check_expression_variables(argument, scopes, context))
         return errors
 
-    return []
+    if expression_kind in ("int_lit", "str_lit", "this", "super", "new"):
+        return []
+
+    raise ValueError(f"unsupported expression kind: {expression_kind!r}")
 
 
-def _check_statement_references(
+def _check_statement_names(
     statements: list,
     scopes: list[dict],
+    global_names: set,
     context: str,
 ) -> list[SemanticDiagnostic]:
-    """Read statements in order and find local names used before definition."""
+    """Read one block, checking declarations and variable uses in source order."""
     errors = []
 
     for statement in statements:
@@ -436,6 +318,15 @@ def _check_statement_references(
         if statement_kind == "var_def":
             data_type, names = statement[1], statement[2]
             for name in names:
+                if name in scopes[-1]:
+                    errors.append(name_error(f"duplicate variable {name!r} in {context}"))
+                elif name in global_names:
+                    errors.append(
+                        name_error(
+                            f"variable {name!r} in {context} "
+                            "conflicts with a function or class name"
+                        )
+                    )
                 scopes[-1][name] = data_type
 
         elif statement_kind == "assign":
@@ -459,24 +350,31 @@ def _check_statement_references(
             condition, then_body, else_body = statement[1], statement[2], statement[3]
             errors.extend(check_expression_variables(condition, scopes, context))
             errors.extend(
-                _check_statement_references(then_body, scopes + [{}], context)
+                _check_statement_names(then_body, scopes + [{}], global_names, context)
             )
             errors.extend(
-                _check_statement_references(else_body, scopes + [{}], context)
+                _check_statement_names(else_body, scopes + [{}], global_names, context)
             )
 
         elif statement_kind == "while":
             condition, body = statement[1], statement[2]
             errors.extend(check_expression_variables(condition, scopes, context))
-            errors.extend(_check_statement_references(body, scopes + [{}], context))
+            errors.extend(
+                _check_statement_names(body, scopes + [{}], global_names, context)
+            )
 
         elif statement_kind == "block":
             errors.extend(
-                _check_statement_references(statement[1], scopes + [{}], context)
+                _check_statement_names(
+                    statement[1], scopes + [{}], global_names, context
+                )
             )
 
-        elif statement_kind == "return" and statement[1] is not None:
-            errors.extend(check_expression_variables(statement[1], scopes, context))
+        elif statement_kind == "return":
+            if statement[1] is not None:
+                errors.extend(
+                    check_expression_variables(statement[1], scopes, context)
+                )
 
         elif statement_kind == "function_call":
             for argument in statement[2]:
@@ -487,39 +385,70 @@ def _check_statement_references(
             for argument in statement[3]:
                 errors.extend(check_expression_variables(argument, scopes, context))
 
+        else:
+            raise ValueError(f"unsupported statement kind: {statement_kind!r}")
+
     return errors
 
 
-def check_variable_references(symbols: dict) -> list[SemanticDiagnostic]:
-    """Check variable uses in every function and method body.
+def _check_callable_names(
+    parameters: list,
+    body: list,
+    global_names: set,
+    context: str,
+) -> list[SemanticDiagnostic]:
+    """Read a signature and body, checking declaration and use names together."""
+    errors = []
+    parameter_scope = {}
+
+    for parameter in parameters:
+        name, data_type = parameter[2], parameter[1]
+        if name in parameter_scope:
+            errors.append(name_error(f"duplicate variable {name!r} in {context}"))
+        elif name in global_names:
+            errors.append(
+                name_error(
+                    f"variable {name!r} in {context} "
+                    "conflicts with a function or class name"
+                )
+            )
+        parameter_scope[name] = data_type
+
+    errors.extend(
+        _check_statement_names(body, [parameter_scope], global_names, context)
+    )
+    return errors
+
+
+def check_local_names(symbols: dict) -> list[SemanticDiagnostic]:
+    """Check declarations and variable uses in all functions and methods.
 
     `symbols` comes from the global and class-member collectors. Each body is
     read in source order, so a variable is visible only after its declaration.
     """
     errors = []
+    global_names = set(symbols["functions"]) | set(symbols["classes"])
 
     for function_name, function_info in symbols["functions"].items():
-        parameter_scope = {
-            parameter[2]: parameter[1]
-            for parameter in function_info["parameters"]
-        }
         context = f"function {function_name!r}"
         errors.extend(
-            _check_statement_references(
-                function_info["body"], [parameter_scope], context
+            _check_callable_names(
+                function_info["parameters"],
+                function_info["body"],
+                global_names,
+                context,
             )
         )
 
     for class_name, class_info in symbols["classes"].items():
         for method_name, method_info in class_info["methods"].items():
-            parameter_scope = {
-                parameter[2]: parameter[1]
-                for parameter in method_info["parameters"]
-            }
             context = f"method {class_name}.{method_name}"
             errors.extend(
-                _check_statement_references(
-                    method_info["body"], [parameter_scope], context
+                _check_callable_names(
+                    method_info["parameters"],
+                    method_info["body"],
+                    global_names,
+                    context,
                 )
             )
 
