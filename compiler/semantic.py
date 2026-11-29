@@ -876,6 +876,13 @@ def _check_member_receiver(
     member_kind: str,
 ) -> tuple[str | None, list[SemanticDiagnostic]]:
     """Return an object's class name, or a type error for primitive receivers."""
+    if current_class is not None and expression[0] not in ("this", "super"):
+        return None, [
+            name_error(
+                f"member access in {context} must use this or super directly"
+            )
+        ]
+
     object_type = get_expression_type(expression, scopes, symbols, current_class)
     if object_type is None:
         return None, []

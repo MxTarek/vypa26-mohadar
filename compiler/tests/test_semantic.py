@@ -973,6 +973,43 @@ class MemberAccessTests(unittest.TestCase):
 
         self.assertEqual(check_local_names(symbols), [])
 
+    def test_rejects_member_access_through_another_object_in_a_method(self):
+        source = """
+        class Box : Object {
+            int size;
+            int read(Box other) { return other.size; }
+        }
+        void main(void) {}
+        """
+        symbols, _ = collect_global_symbols(parse(source))
+        symbols, _ = collect_class_members(symbols)
+
+        self.assertEqual(
+            check_local_names(symbols),
+            [
+                (14, "member access in method Box.read must use this or super directly")
+            ],
+        )
+
+    def test_rejects_cascaded_member_access_in_a_method(self):
+        source = """
+        class Node : Object {
+            Node child;
+            int size;
+            int read(void) { return this.child.size; }
+        }
+        void main(void) {}
+        """
+        symbols, _ = collect_global_symbols(parse(source))
+        symbols, _ = collect_class_members(symbols)
+
+        self.assertEqual(
+            check_local_names(symbols),
+            [
+                (14, "member access in method Node.read must use this or super directly")
+            ],
+        )
+
     def test_reports_missing_field_on_object(self):
         source = "class Box : Object {} void main(void) { Box box; box.missing = 1; }"
         symbols, _ = collect_global_symbols(parse(source))
