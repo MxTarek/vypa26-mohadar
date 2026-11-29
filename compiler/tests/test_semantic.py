@@ -2,10 +2,11 @@ import unittest
 
 from compiler.parser import parse
 from compiler.semantic import (
+    BUILTIN_FUNCTION_NAMES,
     check_main_function,
     check_inheritance_cycles,
     check_inherited_members,
-    check_expression_variables,
+    check_expression_names,
     check_parent_classes,
     collect_class_members,
     collect_global_symbols,
@@ -303,6 +304,21 @@ class LocalDeclarationTests(unittest.TestCase):
             ],
         )
 
+    def test_reports_local_name_that_conflicts_with_builtin_function(self):
+        source = "void main(void) { int print; }"
+        symbols, _ = collect_global_symbols(parse(source))
+        symbols, _ = collect_class_members(symbols)
+
+        self.assertEqual(
+            check_local_names(symbols),
+            [
+                (
+                    14,
+                    "variable 'print' in function 'main' conflicts with a function or class name",
+                )
+            ],
+        )
+
 
 class VariableLookupTests(unittest.TestCase):
     def test_finds_type_in_outer_scope(self):
@@ -324,7 +340,7 @@ class VariableLookupTests(unittest.TestCase):
         expression = ("var", "missing")
 
         self.assertEqual(
-            check_expression_variables(expression, [{}], "function 'main'"),
+            check_expression_names(expression, [{}], set(), "function 'main'"),
             [(14, "variable 'missing' is not defined in function 'main'")],
         )
 
@@ -332,7 +348,9 @@ class VariableLookupTests(unittest.TestCase):
         expression = ("binary", "+", ("var", "left"), ("var", "right"))
 
         self.assertEqual(
-            check_expression_variables(expression, [{"left": "int"}], "function 'main'"),
+            check_expression_names(
+                expression, [{"left": "int"}], set(), "function 'main'"
+            ),
             [(14, "variable 'right' is not defined in function 'main'")],
         )
 
@@ -340,7 +358,9 @@ class VariableLookupTests(unittest.TestCase):
         expression = ("function_call_expr", "print", [("var", "missing")])
 
         self.assertEqual(
-            check_expression_variables(expression, [{}], "function 'main'"),
+            check_expression_names(
+                expression, [{}], BUILTIN_FUNCTION_NAMES, "function 'main'"
+            ),
             [(14, "variable 'missing' is not defined in function 'main'")],
         )
 
@@ -348,13 +368,21 @@ class VariableLookupTests(unittest.TestCase):
         expression = ("field_access", ("var", "box"), "size")
 
         self.assertEqual(
-            check_expression_variables(expression, [{}], "function 'main'"),
+            check_expression_names(expression, [{}], set(), "function 'main'"),
             [(14, "variable 'box' is not defined in function 'main'")],
         )
 
     def test_expression_check_rejects_an_unknown_tree_kind(self):
         with self.assertRaisesRegex(ValueError, "unsupported expression kind"):
-            check_expression_variables(("new_expression_kind",), [{}], "test")
+            check_expression_names(("new_expression_kind",), [{}], set(), "test")
+
+    def test_expression_reports_undefined_function(self):
+        expression = ("function_call_expr", "missing", [])
+
+        self.assertEqual(
+            check_expression_names(expression, [{}], set(), "function 'main'"),
+            [(14, "function 'missing' is not defined")],
+        )
 
 
 class VariableReferenceTests(unittest.TestCase):
@@ -404,6 +432,37 @@ class VariableReferenceTests(unittest.TestCase):
             check_local_names(symbols),
             [(14, "variable 'count' is not defined in function 'main'")],
         )
+
+    def test_accepts_a_user_defined_function_call(self):
+        source = "void greet(void) {} void main(void) { greet(); }"
+        symbols, _ = collect_global_symbols(parse(source))
+        symbols, _ = collect_class_members(symbols)
+
+        self.assertEqual(check_local_names(symbols), [])
+
+    def test_accepts_a_builtin_function_call(self):
+        source = 'void main(void) { print("hello"); }'
+        symbols, _ = collect_global_symbols(parse(source))
+        symbols, _ = collect_class_members(symbols)
+
+        self.assertEqual(check_local_names(symbols), [])
+
+    def test_reports_undefined_function_call(self):
+        source = "void main(void) { missing(); }"
+        symbols, _ = collect_global_symbols(parse(source))
+        symbols, _ = collect_class_members(symbols)
+
+        self.assertEqual(
+            check_local_names(symbols),
+            [(14, "function 'missing' is not defined")],
+        )
+
+    def test_rejects_user_redefinition_of_builtin_function(self):
+        source = "void readInt(void) {} void main(void) {}"
+
+        _, errors = collect_global_symbols(parse(source))
+
+        self.assertEqual(errors, [(14, "duplicate function definition 'readInt'")])
 
     def test_statement_check_rejects_an_unknown_tree_kind(self):
         symbols = {
