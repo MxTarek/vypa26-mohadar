@@ -1,7 +1,7 @@
 import unittest
 
 from compiler.parser import parse
-from compiler.semantic import name_error, type_error
+from compiler.semantic import collect_global_symbols, name_error, type_error
 
 
 class SemanticDiagnosticTests(unittest.TestCase):
@@ -32,6 +32,50 @@ class SemanticInputTests(unittest.TestCase):
             definitions[1],
             ("function", "void", "main", [], []),
         )
+
+
+class GlobalSymbolTests(unittest.TestCase):
+    def test_collects_function_signatures_and_classes(self):
+        source = """
+        class Box : Object { int size; }
+        int getSize(Box box) { return box.size; }
+        void main(void) {}
+        """
+
+        symbols, errors = collect_global_symbols(parse(source))
+
+        self.assertEqual(errors, [])
+        self.assertEqual(
+            symbols["classes"]["Box"],
+            {"parent": "Object", "members": [("var_def", "int", ["size"])]},
+        )
+        self.assertEqual(
+            symbols["functions"]["getSize"],
+            {
+                "return_type": "int",
+                "parameters": [("param", "Box", "box")],
+                "body": [("return", ("field_access", ("var", "box"), "size"))],
+            },
+        )
+
+    def test_reports_duplicate_function_and_keeps_first(self):
+        source = "void main(void) {} int main(void) { return 0; }"
+
+        symbols, errors = collect_global_symbols(parse(source))
+
+        self.assertEqual(
+            errors,
+            [(14, "duplicate function definition 'main'")],
+        )
+        self.assertEqual(symbols["functions"]["main"]["return_type"], "void")
+
+    def test_reports_duplicate_class_and_keeps_first(self):
+        source = "class Box : Object {} class Box : Object { int size; }"
+
+        symbols, errors = collect_global_symbols(parse(source))
+
+        self.assertEqual(errors, [(14, "duplicate class definition 'Box'")])
+        self.assertEqual(symbols["classes"]["Box"]["members"], [])
 
 
 if __name__ == "__main__":
