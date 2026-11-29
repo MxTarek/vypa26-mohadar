@@ -852,6 +852,106 @@ class ReturnTypeTests(unittest.TestCase):
         self.assertEqual(self._check_source(source), [])
 
 
+class ExpressionOperatorTests(unittest.TestCase):
+    def _check_source(self, source):
+        symbols, _ = collect_global_symbols(parse(source))
+        symbols, _ = collect_class_members(symbols)
+        return check_local_names(symbols)
+
+    def test_accepts_supported_primitive_and_object_operators(self):
+        source = """
+        class Item : Object {}
+        void main(void) {
+            Item left;
+            Item right;
+            int number;
+            string text;
+            number = 2 * 3 + 4 / 2;
+            text = "a" + "b";
+            if (left && !right) {} else {}
+            if (text < "z") {} else {}
+            if (left == right) {} else {}
+        }
+        """
+
+        self.assertEqual(self._check_source(source), [])
+
+    def test_rejects_unsupported_arithmetic_operands(self):
+        source = 'void main(void) { int result; result = 1 + "text"; }'
+
+        self.assertEqual(
+            self._check_source(source),
+            [
+                (13, "operator '+' does not accept types 'int' and 'string' "
+                 "in function 'main'")
+            ],
+        )
+
+    def test_rejects_comparing_different_types(self):
+        source = 'void main(void) { if (1 == "one") {} else {} }'
+
+        self.assertEqual(
+            self._check_source(source),
+            [
+                (13, "operator '==' does not accept types 'int' and 'string' "
+                 "in function 'main'")
+            ],
+        )
+
+    def test_rejects_ordering_objects(self):
+        source = "class Item : Object {} void main(void) { Item item; if (item < item) {} else {} }"
+
+        self.assertEqual(
+            self._check_source(source),
+            [
+                (13, "operator '<' does not accept types 'Item' and 'Item' "
+                 "in function 'main'")
+            ],
+        )
+
+    def test_rejects_negating_a_string(self):
+        source = 'void main(void) { if (!"yes") {} else {} }'
+
+        self.assertEqual(
+            self._check_source(source),
+            [(13, "operator '!' does not accept type 'string' in function 'main'")],
+        )
+
+    def test_rejects_string_logical_operands(self):
+        source = 'void main(void) { if ("yes" && 1) {} else {} }'
+
+        self.assertEqual(
+            self._check_source(source),
+            [
+                (13, "operator '&&' does not accept types 'string' and 'int' "
+                 "in function 'main'")
+            ],
+        )
+
+    def test_conditions_must_be_integer_or_object(self):
+        source = 'void main(void) { if ("yes") {} else {} while ("no") {} }'
+
+        self.assertEqual(
+            self._check_source(source),
+            [
+                (13, "condition in function 'main' must be int or an object, "
+                 "but got 'string'"),
+                (13, "condition in function 'main' must be int or an object, "
+                 "but got 'string'"),
+            ],
+        )
+
+    def test_allows_integer_to_string_cast_and_rejects_string_to_integer(self):
+        valid_source = 'void main(void) { string text; text = (string) 12; }'
+        invalid_source = 'void main(void) { int number; number = (int) "12"; }'
+
+        self.assertEqual(self._check_source(valid_source), [])
+        self.assertEqual(
+            self._check_source(invalid_source),
+            [(13, "cannot cast type 'string' to 'int' in function 'main'")],
+        )
+
+
 class MemberAccessTests(unittest.TestCase):
     def test_accepts_members_found_on_a_parent_class(self):
         source = """

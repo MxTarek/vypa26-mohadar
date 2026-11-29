@@ -443,6 +443,120 @@ def _check_call_arguments(
     return errors
 
 
+def _binary_result_type(
+    operator: str,
+    left_type: str,
+    right_type: str,
+    symbols: dict,
+) -> str | None:
+    """Return the result type when both operands are allowed for an operator."""
+    if operator == "+":
+        if left_type == right_type and left_type in ("int", "string"):
+            return left_type
+    elif operator in ("-", "*", "/"):
+        if left_type == right_type == "int":
+            return "int"
+    elif operator in ("<", "<=", ">", ">="):
+        if left_type == right_type and left_type in ("int", "string"):
+            return "int"
+    elif operator in ("==", "!="):
+        same_primitive = left_type == right_type and left_type in ("int", "string")
+        same_class = left_type == right_type and left_type in symbols["classes"]
+        if same_primitive or same_class:
+            return "int"
+    elif operator in ("&&", "||"):
+        valid_types = {"int", *symbols["classes"]}
+        if left_type in valid_types and right_type in valid_types:
+            return "int"
+    return None
+
+
+def _check_expression_operator_types(
+    expression: tuple,
+    scopes: list[dict],
+    symbols: dict,
+    context: str,
+    current_class: str | None,
+) -> list[SemanticDiagnostic]:
+    """Report a type error when one operator has unsupported operand types."""
+    expression_kind = expression[0]
+
+    if expression_kind == "binary":
+        operator, left, right = expression[1], expression[2], expression[3]
+        left_type = get_expression_type(left, scopes, symbols, current_class)
+        right_type = get_expression_type(right, scopes, symbols, current_class)
+        if left_type is None or right_type is None:
+            return []
+        if _binary_result_type(operator, left_type, right_type, symbols) is not None:
+            return []
+        return [
+            type_error(
+                f"operator {operator!r} does not accept types "
+                f"{left_type!r} and {right_type!r} in {context}"
+            )
+        ]
+
+    if expression_kind == "unary":
+        operator, operand = expression[1], expression[2]
+        operand_type = get_expression_type(operand, scopes, symbols, current_class)
+        if operand_type is None or operand_type == "int" or operand_type in symbols["classes"]:
+            return []
+        return [
+            type_error(
+                f"operator {operator!r} does not accept type {operand_type!r} in {context}"
+            )
+        ]
+
+    if expression_kind == "cast":
+        target_type, operand = expression[1], expression[2]
+        operand_type = get_expression_type(operand, scopes, symbols, current_class)
+        if operand_type is None:
+            return []
+        if _cast_result_type(target_type, operand_type, symbols) is not None:
+            return []
+        return [
+            type_error(
+                f"cannot cast type {operand_type!r} to {target_type!r} in {context}"
+            )
+        ]
+
+    return []
+
+
+def _cast_result_type(
+    target_type: str,
+    operand_type: str,
+    symbols: dict,
+) -> str | None:
+    """Return the cast result type for conversions supported by VYPlanguage."""
+    if target_type == "string" and operand_type == "int":
+        return "string"
+    if target_type in symbols["classes"] and operand_type in symbols["classes"]:
+        return target_type
+    return None
+
+
+def _check_condition_type(
+    expression: tuple,
+    scopes: list[dict],
+    symbols: dict,
+    context: str,
+    current_class: str | None,
+) -> list[SemanticDiagnostic]:
+    """Allow only integer or object expressions in if and while conditions."""
+    condition_type = get_expression_type(expression, scopes, symbols, current_class)
+    if condition_type is None or condition_type == "int":
+        return []
+    if condition_type in symbols["classes"]:
+        return []
+    return [
+        type_error(
+            f"condition in {context} must be int or an object, "
+            f"but got {condition_type!r}"
+        )
+    ]
+
+
 def get_expression_type(
     expression: tuple,
     scopes: list[dict],
@@ -475,20 +589,29 @@ def get_expression_type(
             return None
         return symbols["classes"][current_class]["parent"]
     if expression_kind == "cast":
-        return expression[1]
+        operand_type = get_expression_type(
+            expression[2], scopes, symbols, current_class
+        )
+        if operand_type is None:
+            return None
+        return _cast_result_type(expression[1], operand_type, symbols)
     if expression_kind == "unary":
-        return "int"
+        operand_type = get_expression_type(
+            expression[2], scopes, symbols, current_class
+        )
+        if operand_type == "int" or operand_type in symbols["classes"]:
+            return "int"
+        return None
     if expression_kind == "binary":
-        if expression[1] == "+":
-            left_type = get_expression_type(
-                expression[2], scopes, symbols, current_class
-            )
-            right_type = get_expression_type(
-                expression[3], scopes, symbols, current_class
-            )
-            if left_type == "string" and right_type == "string":
-                return "string"
-        return "int"
+        left_type = get_expression_type(
+            expression[2], scopes, symbols, current_class
+        )
+        right_type = get_expression_type(
+            expression[3], scopes, symbols, current_class
+        )
+        if left_type is None or right_type is None:
+            return None
+        return _binary_result_type(expression[1], left_type, right_type, symbols)
     if expression_kind == "field_access":
         object_type = get_expression_type(
             expression[1], scopes, symbols, current_class
@@ -578,6 +701,12 @@ def check_expression_names(
                 symbols, current_class,
             )
         )
+        if symbols is not None:
+            errors.extend(
+                _check_expression_operator_types(
+                    expression, scopes, symbols, context, current_class
+                )
+            )
         return errors
 
     if expression_kind in ("unary", "cast"):
@@ -591,6 +720,12 @@ def check_expression_names(
                 symbols, current_class,
             )
         )
+        if symbols is not None:
+            errors.extend(
+                _check_expression_operator_types(
+                    expression, scopes, symbols, context, current_class
+                )
+            )
         return errors
 
     if expression_kind == "field_access":
@@ -863,6 +998,11 @@ def _check_statement_names(
                 )
             )
             errors.extend(
+                _check_condition_type(
+                    condition, scopes, symbols, context, current_class
+                )
+            )
+            errors.extend(
                 _check_statement_names(
                     then_body,
                     scopes + [{}],
@@ -895,6 +1035,11 @@ def _check_statement_names(
                 check_expression_names(
                     condition, scopes, function_names, class_names, context,
                     symbols, current_class,
+                )
+            )
+            errors.extend(
+                _check_condition_type(
+                    condition, scopes, symbols, context, current_class
                 )
             )
             errors.extend(
