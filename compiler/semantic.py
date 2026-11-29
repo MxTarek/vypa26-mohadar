@@ -398,6 +398,8 @@ def check_expression_names(
     function_names: set[str],
     class_names: set[str],
     context: str,
+    symbols: dict | None = None,
+    current_class: str | None = None,
 ) -> list[SemanticDiagnostic]:
     """Check names and class types used inside one expression tuple.
 
@@ -419,11 +421,13 @@ def check_expression_names(
 
     if expression_kind == "binary":
         errors = check_expression_names(
-            expression[2], scopes, function_names, class_names, context
+            expression[2], scopes, function_names, class_names, context,
+            symbols, current_class,
         )
         errors.extend(
             check_expression_names(
-                expression[3], scopes, function_names, class_names, context
+                expression[3], scopes, function_names, class_names, context,
+                symbols, current_class,
             )
         )
         return errors
@@ -435,15 +439,30 @@ def check_expression_names(
             errors.extend(_check_type_name(cast_type, class_names, context))
         errors.extend(
             check_expression_names(
-                expression[-1], scopes, function_names, class_names, context
+                expression[-1], scopes, function_names, class_names, context,
+                symbols, current_class,
             )
         )
         return errors
 
     if expression_kind == "field_access":
-        return check_expression_names(
-            expression[1], scopes, function_names, class_names, context
+        object_expression, field_name = expression[1], expression[2]
+        errors = check_expression_names(
+            object_expression, scopes, function_names, class_names, context,
+            symbols, current_class,
         )
+        if symbols is None:
+            return errors
+
+        object_type, receiver_errors = _check_member_receiver(
+            object_expression, scopes, symbols, current_class, context, "field"
+        )
+        errors.extend(receiver_errors)
+        if object_type is not None and find_field_type(object_type, field_name, symbols) is None:
+            errors.append(
+                name_error(f"field {field_name!r} is not defined in class {object_type!r}")
+            )
+        return errors
 
     if expression_kind == "function_call_expr":
         errors = []
@@ -453,19 +472,36 @@ def check_expression_names(
         for argument in expression[2]:
             errors.extend(
                 check_expression_names(
-                    argument, scopes, function_names, class_names, context
+                    argument, scopes, function_names, class_names, context,
+                    symbols, current_class,
                 )
             )
         return errors
 
     if expression_kind == "method_call_expr":
-        errors = check_expression_names(
-            expression[1], scopes, function_names, class_names, context
+        object_expression, method_name, arguments = (
+            expression[1], expression[2], expression[3]
         )
-        for argument in expression[3]:
+        errors = check_expression_names(
+            object_expression, scopes, function_names, class_names, context,
+            symbols, current_class,
+        )
+        if symbols is not None:
+            object_type, receiver_errors = _check_member_receiver(
+                object_expression, scopes, symbols, current_class, context, "method"
+            )
+            errors.extend(receiver_errors)
+            if object_type is not None and find_method(object_type, method_name, symbols) is None:
+                errors.append(
+                    name_error(
+                        f"method {method_name!r} is not defined in class {object_type!r}"
+                    )
+                )
+        for argument in arguments:
             errors.extend(
                 check_expression_names(
-                    argument, scopes, function_names, class_names, context
+                    argument, scopes, function_names, class_names, context,
+                    symbols, current_class,
                 )
             )
         return errors
@@ -476,10 +512,44 @@ def check_expression_names(
             return [name_error(f"class {class_name!r} is not defined")]
         return []
 
-    if expression_kind in ("int_lit", "str_lit", "this", "super"):
+    if expression_kind == "this":
+        if symbols is not None and current_class is None:
+            return [name_error("this is only available inside a class method")]
+        return []
+
+    if expression_kind == "super":
+        if symbols is None:
+            return []
+        if current_class is None or symbols["classes"][current_class]["parent"] is None:
+            return [name_error("super is not available in this method")]
+        return []
+
+    if expression_kind in ("int_lit", "str_lit"):
         return []
 
     raise ValueError(f"unsupported expression kind: {expression_kind!r}")
+
+
+def _check_member_receiver(
+    expression: tuple,
+    scopes: list[dict],
+    symbols: dict,
+    current_class: str | None,
+    context: str,
+    member_kind: str,
+) -> tuple[str | None, list[SemanticDiagnostic]]:
+    """Return an object's class name, or a type error for primitive receivers."""
+    object_type = get_expression_type(expression, scopes, symbols, current_class)
+    if object_type is None:
+        return None, []
+    if object_type not in symbols["classes"]:
+        return None, [
+            type_error(
+                f"cannot access a {member_kind} through non-object type "
+                f"{object_type!r} in {context}"
+            )
+        ]
+    return object_type, []
 
 
 def _check_statement_names(
@@ -489,6 +559,8 @@ def _check_statement_names(
     function_names: set[str],
     class_names: set[str],
     context: str,
+    symbols: dict,
+    current_class: str | None,
 ) -> list[SemanticDiagnostic]:
     """Read one block and check declarations, types, and uses in source order.
 
@@ -525,20 +597,30 @@ def _check_statement_names(
                 )
             errors.extend(
                 check_expression_names(
-                    value, scopes, function_names, class_names, context
+                    value, scopes, function_names, class_names, context,
+                    symbols, current_class,
                 )
             )
 
         elif statement_kind == "field_assign":
-            object_expression, value = statement[1], statement[3]
+            object_expression, field_name, value = (
+                statement[1], statement[2], statement[3]
+            )
             errors.extend(
                 check_expression_names(
-                    object_expression, scopes, function_names, class_names, context
+                    ("field_access", object_expression, field_name),
+                    scopes,
+                    function_names,
+                    class_names,
+                    context,
+                    symbols,
+                    current_class,
                 )
             )
             errors.extend(
                 check_expression_names(
-                    value, scopes, function_names, class_names, context
+                    value, scopes, function_names, class_names, context,
+                    symbols, current_class,
                 )
             )
 
@@ -546,7 +628,8 @@ def _check_statement_names(
             condition, then_body, else_body = statement[1], statement[2], statement[3]
             errors.extend(
                 check_expression_names(
-                    condition, scopes, function_names, class_names, context
+                    condition, scopes, function_names, class_names, context,
+                    symbols, current_class,
                 )
             )
             errors.extend(
@@ -557,6 +640,8 @@ def _check_statement_names(
                     function_names,
                     class_names,
                     context,
+                    symbols,
+                    current_class,
                 )
             )
             errors.extend(
@@ -567,6 +652,8 @@ def _check_statement_names(
                     function_names,
                     class_names,
                     context,
+                    symbols,
+                    current_class,
                 )
             )
 
@@ -574,7 +661,8 @@ def _check_statement_names(
             condition, body = statement[1], statement[2]
             errors.extend(
                 check_expression_names(
-                    condition, scopes, function_names, class_names, context
+                    condition, scopes, function_names, class_names, context,
+                    symbols, current_class,
                 )
             )
             errors.extend(
@@ -585,6 +673,8 @@ def _check_statement_names(
                     function_names,
                     class_names,
                     context,
+                    symbols,
+                    current_class,
                 )
             )
 
@@ -597,6 +687,8 @@ def _check_statement_names(
                     function_names,
                     class_names,
                     context,
+                    symbols,
+                    current_class,
                 )
             )
 
@@ -604,7 +696,8 @@ def _check_statement_names(
             if statement[1] is not None:
                 errors.extend(
                     check_expression_names(
-                        statement[1], scopes, function_names, class_names, context
+                        statement[1], scopes, function_names, class_names, context,
+                        symbols, current_class,
                     )
                 )
 
@@ -615,22 +708,23 @@ def _check_statement_names(
             for argument in statement[2]:
                 errors.extend(
                     check_expression_names(
-                        argument, scopes, function_names, class_names, context
+                        argument, scopes, function_names, class_names, context,
+                        symbols, current_class,
                     )
                 )
 
         elif statement_kind == "method_call":
             errors.extend(
                 check_expression_names(
-                    statement[1], scopes, function_names, class_names, context
+                    ("method_call_expr", statement[1], statement[2], statement[3]),
+                    scopes,
+                    function_names,
+                    class_names,
+                    context,
+                    symbols,
+                    current_class,
                 )
             )
-            for argument in statement[3]:
-                errors.extend(
-                    check_expression_names(
-                        argument, scopes, function_names, class_names, context
-                    )
-                )
 
         else:
             raise ValueError(f"unsupported statement kind: {statement_kind!r}")
@@ -646,6 +740,8 @@ def _check_callable_names(
     class_names: set[str],
     return_type: str,
     context: str,
+    symbols: dict,
+    current_class: str | None,
 ) -> list[SemanticDiagnostic]:
     """Read one signature/body and check its names and declared types."""
     errors = []
@@ -674,6 +770,8 @@ def _check_callable_names(
             function_names,
             class_names,
             context,
+            symbols,
+            current_class,
         )
     )
     return errors
@@ -706,6 +804,8 @@ def check_local_names(symbols: dict) -> list[SemanticDiagnostic]:
                 class_names,
                 function_info["return_type"],
                 context,
+                symbols,
+                None,
             )
         )
 
@@ -721,6 +821,8 @@ def check_local_names(symbols: dict) -> list[SemanticDiagnostic]:
                     class_names,
                     method_info["return_type"],
                     context,
+                    symbols,
+                    class_name,
                 )
             )
 

@@ -689,5 +689,77 @@ class ExpressionTypeTests(unittest.TestCase):
         )
 
 
+class MemberAccessTests(unittest.TestCase):
+    def test_accepts_members_found_on_a_parent_class(self):
+        source = """
+        class Base : Object {
+            int id;
+            int getId(void) { return this.id; }
+        }
+        class Child : Base {
+            void useParentMethod(void) { super.getId(); }
+        }
+        void main(void) {
+            Child child;
+            child.id = 1;
+            child.getId();
+        }
+        """
+        symbols, _ = collect_global_symbols(parse(source))
+        symbols, _ = collect_class_members(symbols)
+
+        self.assertEqual(check_local_names(symbols), [])
+
+    def test_reports_missing_field_on_object(self):
+        source = "class Box : Object {} void main(void) { Box box; box.missing = 1; }"
+        symbols, _ = collect_global_symbols(parse(source))
+        symbols, _ = collect_class_members(symbols)
+
+        self.assertEqual(
+            check_local_names(symbols),
+            [(14, "field 'missing' is not defined in class 'Box'")],
+        )
+
+    def test_reports_missing_method_on_object(self):
+        source = "class Box : Object {} void main(void) { Box box; box.missing(); }"
+        symbols, _ = collect_global_symbols(parse(source))
+        symbols, _ = collect_class_members(symbols)
+
+        self.assertEqual(
+            check_local_names(symbols),
+            [(14, "method 'missing' is not defined in class 'Box'")],
+        )
+
+    def test_reports_member_access_on_primitive(self):
+        source = "void main(void) { int number; number.foo(); }"
+        symbols, _ = collect_global_symbols(parse(source))
+        symbols, _ = collect_class_members(symbols)
+
+        self.assertEqual(
+            check_local_names(symbols),
+            [(13, "cannot access a method through non-object type 'int' in function 'main'")],
+        )
+
+    def test_rejects_this_outside_a_method(self):
+        source = 'void main(void) { print(this); }'
+        symbols, _ = collect_global_symbols(parse(source))
+        symbols, _ = collect_class_members(symbols)
+
+        self.assertEqual(
+            check_local_names(symbols),
+            [(14, "this is only available inside a class method")],
+        )
+
+    def test_rejects_super_outside_a_method(self):
+        source = "void main(void) { print(super); }"
+        symbols, _ = collect_global_symbols(parse(source))
+        symbols, _ = collect_class_members(symbols)
+
+        self.assertEqual(
+            check_local_names(symbols),
+            [(14, "super is not available in this method")],
+        )
+
+
 if __name__ == "__main__":
     unittest.main()
