@@ -350,6 +350,39 @@ def _check_assignment_type(
     ]
 
 
+def _check_return_type(
+    return_type: str,
+    value: tuple | None,
+    context: str,
+    scopes: list[dict],
+    symbols: dict,
+    current_class: str | None,
+) -> list[SemanticDiagnostic]:
+    """Check that one return statement matches its callable's declared type."""
+    if value is None:
+        if return_type == "void":
+            return []
+        return [
+            type_error(
+                f"{context} must return a value of type {return_type!r}"
+            )
+        ]
+
+    if return_type == "void":
+        return [type_error(f"void {context} cannot return a value")]
+
+    actual_type = get_expression_type(value, scopes, symbols, current_class)
+    if actual_type is None or _is_type_compatible(actual_type, return_type, symbols):
+        return []
+
+    return [
+        type_error(
+            f"return value in {context} has type {actual_type!r}, "
+            f"expected {return_type!r}"
+        )
+    ]
+
+
 def _check_call_arguments(
     callable_name: str,
     arguments: list,
@@ -730,6 +763,7 @@ def _check_statement_names(
     context: str,
     symbols: dict,
     current_class: str | None,
+    return_type: str,
 ) -> list[SemanticDiagnostic]:
     """Read one block and check declarations, types, and uses in source order.
 
@@ -838,6 +872,7 @@ def _check_statement_names(
                     context,
                     symbols,
                     current_class,
+                    return_type,
                 )
             )
             errors.extend(
@@ -850,6 +885,7 @@ def _check_statement_names(
                     context,
                     symbols,
                     current_class,
+                    return_type,
                 )
             )
 
@@ -871,6 +907,7 @@ def _check_statement_names(
                     context,
                     symbols,
                     current_class,
+                    return_type,
                 )
             )
 
@@ -885,17 +922,29 @@ def _check_statement_names(
                     context,
                     symbols,
                     current_class,
+                    return_type,
                 )
             )
 
         elif statement_kind == "return":
-            if statement[1] is not None:
+            value = statement[1]
+            if value is not None:
                 errors.extend(
                     check_expression_names(
-                        statement[1], scopes, function_names, class_names, context,
+                        value, scopes, function_names, class_names, context,
                         symbols, current_class,
                     )
                 )
+            errors.extend(
+                _check_return_type(
+                    return_type,
+                    value,
+                    context,
+                    scopes,
+                    symbols,
+                    current_class,
+                )
+            )
 
         elif statement_kind == "function_call":
             errors.extend(
@@ -969,6 +1018,7 @@ def _check_callable_names(
             context,
             symbols,
             current_class,
+            return_type,
         )
     )
     return errors

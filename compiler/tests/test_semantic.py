@@ -803,6 +803,55 @@ class AssignmentTypeTests(unittest.TestCase):
         )
 
 
+class ReturnTypeTests(unittest.TestCase):
+    def _check_source(self, source):
+        symbols, _ = collect_global_symbols(parse(source))
+        symbols, _ = collect_class_members(symbols)
+        return check_local_names(symbols)
+
+    def test_rejects_a_return_value_with_the_wrong_type(self):
+        source = 'int getCount(void) { return "wrong"; } void main(void) {}'
+
+        self.assertEqual(
+            self._check_source(source),
+            [
+                (13, "return value in function 'getCount' has type 'string', "
+                 "expected 'int'")
+            ],
+        )
+
+    def test_requires_a_value_when_return_type_is_not_void(self):
+        source = "int getCount(void) { return; } void main(void) {}"
+
+        self.assertEqual(
+            self._check_source(source),
+            [(13, "function 'getCount' must return a value of type 'int'")],
+        )
+
+    def test_rejects_a_value_from_a_void_method(self):
+        source = 'class Box : Object { void clear(void) { return 1; } } void main(void) {}'
+
+        self.assertEqual(
+            self._check_source(source),
+            [(13, "void method Box.clear cannot return a value")],
+        )
+
+    def test_accepts_a_subclass_as_an_object_return_value(self):
+        source = """
+        class Base : Object {}
+        class Child : Base {}
+        Base getItem(void) { return new Child; }
+        void main(void) {}
+        """
+
+        self.assertEqual(self._check_source(source), [])
+
+    def test_allows_a_non_void_callable_to_fall_through(self):
+        source = "int useDefault(void) {} void main(void) {}"
+
+        self.assertEqual(self._check_source(source), [])
+
+
 class MemberAccessTests(unittest.TestCase):
     def test_accepts_members_found_on_a_parent_class(self):
         source = """
