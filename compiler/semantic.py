@@ -3,6 +3,13 @@
 TYPE_ERROR_CODE = 13
 NAME_ERROR_CODE = 14
 BUILTIN_FUNCTION_NAMES = {"print", "readInt", "readString", "length", "subStr"}
+BUILTIN_FUNCTION_RETURN_TYPES = {
+    "print": "void",
+    "readInt": "int",
+    "readString": "string",
+    "length": "int",
+    "subStr": "string",
+}
 
 SemanticDiagnostic = tuple[int, str]
 
@@ -286,6 +293,77 @@ def find_method(
         class_name = class_info["parent"]
 
     return None
+
+
+def get_expression_type(
+    expression: tuple,
+    scopes: list[dict],
+    symbols: dict,
+    current_class: str | None = None,
+) -> str | None:
+    """Find an expression's type from its parser tuple and visible symbols.
+
+    `scopes` supplies local variable types, `symbols` supplies functions and
+    classes, and `current_class` supplies the meaning of this/super in methods.
+    Return None when a name or member has not been resolved yet.
+    """
+    expression_kind = expression[0]
+
+    if expression_kind == "int_lit":
+        return "int"
+    if expression_kind == "str_lit":
+        return "string"
+    if expression_kind == "var":
+        return find_variable_type(expression[1], scopes)
+    if expression_kind == "new":
+        class_name = expression[1]
+        if class_name in symbols["classes"]:
+            return class_name
+        return None
+    if expression_kind == "this":
+        return current_class
+    if expression_kind == "super":
+        if current_class is None:
+            return None
+        return symbols["classes"][current_class]["parent"]
+    if expression_kind == "cast":
+        return expression[1]
+    if expression_kind == "unary":
+        return "int"
+    if expression_kind == "binary":
+        if expression[1] == "+":
+            left_type = get_expression_type(
+                expression[2], scopes, symbols, current_class
+            )
+            right_type = get_expression_type(
+                expression[3], scopes, symbols, current_class
+            )
+            if left_type == "string" and right_type == "string":
+                return "string"
+        return "int"
+    if expression_kind == "field_access":
+        object_type = get_expression_type(
+            expression[1], scopes, symbols, current_class
+        )
+        if object_type is not None:
+            return find_field_type(object_type, expression[2], symbols)
+        return None
+    if expression_kind == "method_call_expr":
+        object_type = get_expression_type(
+            expression[1], scopes, symbols, current_class
+        )
+        if object_type is not None:
+            method = find_method(object_type, expression[2], symbols)
+            if method is not None:
+                return method["return_type"]
+        return None
+    if expression_kind == "function_call_expr":
+        function = symbols["functions"].get(expression[1])
+        if function is not None:
+            return function["return_type"]
+        return BUILTIN_FUNCTION_RETURN_TYPES.get(expression[1])
+
+    raise ValueError(f"unsupported expression kind: {expression_kind!r}")
 
 
 def find_variable_type(name: str, scopes: list[dict]) -> str | None:

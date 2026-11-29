@@ -12,6 +12,7 @@ from compiler.semantic import (
     collect_global_symbols,
     check_local_names,
     find_field_type,
+    get_expression_type,
     find_method,
     find_variable_type,
     name_error,
@@ -606,6 +607,86 @@ class VariableReferenceTests(unittest.TestCase):
 
         with self.assertRaisesRegex(ValueError, "unsupported statement kind"):
             check_local_names(symbols)
+
+
+class ExpressionTypeTests(unittest.TestCase):
+    def test_integer_and_string_literals_have_primitive_types(self):
+        symbols, _ = collect_global_symbols(parse("void main(void) {}"))
+        symbols, _ = collect_class_members(symbols)
+
+        self.assertEqual(get_expression_type(("int_lit", "3"), [], symbols), "int")
+        self.assertEqual(get_expression_type(("str_lit", "hello"), [], symbols), "string")
+
+    def test_variable_type_comes_from_the_visible_scope(self):
+        symbols, _ = collect_global_symbols(parse("void main(void) {}"))
+        symbols, _ = collect_class_members(symbols)
+
+        self.assertEqual(
+            get_expression_type(("var", "name"), [{"name": "string"}], symbols),
+            "string",
+        )
+
+    def test_string_addition_returns_string_type(self):
+        symbols, _ = collect_global_symbols(parse("void main(void) {}"))
+        symbols, _ = collect_class_members(symbols)
+        expression = ("binary", "+", ("str_lit", "a"), ("str_lit", "b"))
+
+        self.assertEqual(get_expression_type(expression, [], symbols), "string")
+
+    def test_new_expression_returns_the_class_type(self):
+        symbols, _ = collect_global_symbols(parse("class Box : Object {}"))
+        symbols, _ = collect_class_members(symbols)
+
+        self.assertEqual(get_expression_type(("new", "Box"), [], symbols), "Box")
+
+    def test_this_and_super_use_the_current_class(self):
+        source = "class Base : Object {} class Child : Base {}"
+        symbols, _ = collect_global_symbols(parse(source))
+        symbols, _ = collect_class_members(symbols)
+
+        self.assertEqual(get_expression_type(("this",), [], symbols, "Child"), "Child")
+        self.assertEqual(get_expression_type(("super",), [], symbols, "Child"), "Base")
+
+    def test_field_and_method_results_use_inherited_types(self):
+        source = """
+        class Base : Object {
+            string name;
+            int size(void) { return 1; }
+        }
+        class Child : Base {}
+        """
+        symbols, _ = collect_global_symbols(parse(source))
+        symbols, _ = collect_class_members(symbols)
+        scopes = [{"child": "Child"}]
+
+        self.assertEqual(
+            get_expression_type(
+                ("field_access", ("var", "child"), "name"), scopes, symbols
+            ),
+            "string",
+        )
+        self.assertEqual(
+            get_expression_type(
+                ("method_call_expr", ("var", "child"), "size", []),
+                scopes,
+                symbols,
+            ),
+            "int",
+        )
+
+    def test_function_and_builtin_calls_return_their_declared_types(self):
+        source = 'string greeting(void) { return "hi"; } void main(void) {}'
+        symbols, _ = collect_global_symbols(parse(source))
+        symbols, _ = collect_class_members(symbols)
+
+        self.assertEqual(
+            get_expression_type(("function_call_expr", "greeting", []), [], symbols),
+            "string",
+        )
+        self.assertEqual(
+            get_expression_type(("function_call_expr", "readInt", []), [], symbols),
+            "int",
+        )
 
 
 if __name__ == "__main__":
