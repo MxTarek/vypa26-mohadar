@@ -420,3 +420,107 @@ def check_expression_variables(
         return errors
 
     return []
+
+
+def _check_statement_references(
+    statements: list,
+    scopes: list[dict],
+    context: str,
+) -> list[SemanticDiagnostic]:
+    """Read statements in order and find local names used before definition."""
+    errors = []
+
+    for statement in statements:
+        statement_kind = statement[0]
+
+        if statement_kind == "var_def":
+            data_type, names = statement[1], statement[2]
+            for name in names:
+                scopes[-1][name] = data_type
+
+        elif statement_kind == "assign":
+            variable_name, value = statement[1], statement[2]
+            if find_variable_type(variable_name, scopes) is None:
+                errors.append(
+                    name_error(
+                        f"variable {variable_name!r} is not defined in {context}"
+                    )
+                )
+            errors.extend(check_expression_variables(value, scopes, context))
+
+        elif statement_kind == "field_assign":
+            object_expression, value = statement[1], statement[3]
+            errors.extend(
+                check_expression_variables(object_expression, scopes, context)
+            )
+            errors.extend(check_expression_variables(value, scopes, context))
+
+        elif statement_kind == "if_else":
+            condition, then_body, else_body = statement[1], statement[2], statement[3]
+            errors.extend(check_expression_variables(condition, scopes, context))
+            errors.extend(
+                _check_statement_references(then_body, scopes + [{}], context)
+            )
+            errors.extend(
+                _check_statement_references(else_body, scopes + [{}], context)
+            )
+
+        elif statement_kind == "while":
+            condition, body = statement[1], statement[2]
+            errors.extend(check_expression_variables(condition, scopes, context))
+            errors.extend(_check_statement_references(body, scopes + [{}], context))
+
+        elif statement_kind == "block":
+            errors.extend(
+                _check_statement_references(statement[1], scopes + [{}], context)
+            )
+
+        elif statement_kind == "return" and statement[1] is not None:
+            errors.extend(check_expression_variables(statement[1], scopes, context))
+
+        elif statement_kind == "function_call":
+            for argument in statement[2]:
+                errors.extend(check_expression_variables(argument, scopes, context))
+
+        elif statement_kind == "method_call":
+            errors.extend(check_expression_variables(statement[1], scopes, context))
+            for argument in statement[3]:
+                errors.extend(check_expression_variables(argument, scopes, context))
+
+    return errors
+
+
+def check_variable_references(symbols: dict) -> list[SemanticDiagnostic]:
+    """Check variable uses in every function and method body.
+
+    `symbols` comes from the global and class-member collectors. Each body is
+    read in source order, so a variable is visible only after its declaration.
+    """
+    errors = []
+
+    for function_name, function_info in symbols["functions"].items():
+        parameter_scope = {
+            parameter[2]: parameter[1]
+            for parameter in function_info["parameters"]
+        }
+        context = f"function {function_name!r}"
+        errors.extend(
+            _check_statement_references(
+                function_info["body"], [parameter_scope], context
+            )
+        )
+
+    for class_name, class_info in symbols["classes"].items():
+        for method_name, method_info in class_info["methods"].items():
+            parameter_scope = {
+                parameter[2]: parameter[1]
+                for parameter in method_info["parameters"]
+            }
+            context = f"method {class_name}.{method_name}"
+            errors.extend(
+                _check_statement_references(
+                    method_info["body"], [parameter_scope], context
+                )
+            )
+
+    return errors

@@ -11,6 +11,7 @@ from compiler.semantic import (
     collect_global_symbols,
     find_variable_type,
     check_local_declarations,
+    check_variable_references,
     name_error,
     type_error,
 )
@@ -342,6 +343,55 @@ class VariableLookupTests(unittest.TestCase):
         self.assertEqual(
             check_expression_variables(expression, [{}], "function 'main'"),
             [(14, "variable 'box' is not defined in function 'main'")],
+        )
+
+
+class VariableReferenceTests(unittest.TestCase):
+    def test_accepts_variable_declared_before_use(self):
+        source = "void main(void) { int count; count = 1; }"
+        symbols, _ = collect_global_symbols(parse(source))
+        symbols, _ = collect_class_members(symbols)
+
+        self.assertEqual(check_variable_references(symbols), [])
+
+    def test_reports_undefined_assignment_target(self):
+        source = "void main(void) { count = 1; }"
+        symbols, _ = collect_global_symbols(parse(source))
+        symbols, _ = collect_class_members(symbols)
+
+        self.assertEqual(
+            check_variable_references(symbols),
+            [(14, "variable 'count' is not defined in function 'main'")],
+        )
+
+    def test_reports_undefined_variable_in_expression(self):
+        source = "void main(void) { int count; count = missing + 1; }"
+        symbols, _ = collect_global_symbols(parse(source))
+        symbols, _ = collect_class_members(symbols)
+
+        self.assertEqual(
+            check_variable_references(symbols),
+            [(14, "variable 'missing' is not defined in function 'main'")],
+        )
+
+    def test_variable_is_not_visible_before_its_declaration(self):
+        source = "void main(void) { count = 1; int count; }"
+        symbols, _ = collect_global_symbols(parse(source))
+        symbols, _ = collect_class_members(symbols)
+
+        self.assertEqual(
+            check_variable_references(symbols),
+            [(14, "variable 'count' is not defined in function 'main'")],
+        )
+
+    def test_inner_variable_is_not_visible_after_its_block(self):
+        source = "void main(void) { { int count; } count = 1; }"
+        symbols, _ = collect_global_symbols(parse(source))
+        symbols, _ = collect_class_members(symbols)
+
+        self.assertEqual(
+            check_variable_references(symbols),
+            [(14, "variable 'count' is not defined in function 'main'")],
         )
 
     def test_reports_main_with_parameters(self):
