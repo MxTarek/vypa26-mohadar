@@ -50,3 +50,19 @@ def collect_global_symbols(program: tuple) -> tuple[dict, list[SemanticDiagnosti
         table[name] = details
 
     return symbols, errors
+
+
+def check_main_function(symbols: dict) -> list[SemanticDiagnostic]:
+    """Check that the function table contains exactly the required main form.
+
+    `symbols` comes from `collect_global_symbols`. That function already reports
+    repeated function names; this check reports a missing or invalid main.
+    """
+    main = symbols["functions"].get("main")
+    if main is None:
+        return [name_error("program must define void main(void)")]
+
+    if main["return_type"] != "void" or main["parameters"] != []:
+        return [name_error("main must have signature void main(void)")]
+
+    return []
