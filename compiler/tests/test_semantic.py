@@ -3,6 +3,8 @@ import unittest
 from compiler.parser import parse
 from compiler.semantic import (
     check_main_function,
+    check_parent_classes,
+    collect_class_members,
     collect_global_symbols,
     name_error,
     type_error,
@@ -103,6 +105,53 @@ class MainFunctionTests(unittest.TestCase):
         self.assertEqual(
             check_main_function(symbols),
             [(14, "main must have signature void main(void)")],
+        )
+
+
+class ClassSymbolTests(unittest.TestCase):
+    def test_collects_fields_and_methods_by_name(self):
+        source = "class Box : Object { int size; int getSize(void) { return this.size; } }"
+        symbols, _ = collect_global_symbols(parse(source))
+
+        symbols, errors = collect_class_members(symbols)
+
+        self.assertEqual(errors, [])
+        self.assertEqual(
+            symbols["classes"]["Box"]["fields"],
+            {"size": "int"},
+        )
+        self.assertEqual(
+            symbols["classes"]["Box"]["methods"]["getSize"]["return_type"],
+            "int",
+        )
+
+    def test_reports_repeated_field_names(self):
+        source = "class Box : Object { int size, size; }"
+        symbols, _ = collect_global_symbols(parse(source))
+
+        _, errors = collect_class_members(symbols)
+
+        self.assertEqual(errors, [(14, "duplicate member 'size' in class 'Box'")])
+
+    def test_reports_field_and_method_with_same_name(self):
+        source = "class Box : Object { int size; void size(void) {} }"
+        symbols, _ = collect_global_symbols(parse(source))
+
+        _, errors = collect_class_members(symbols)
+
+        self.assertEqual(errors, [(14, "duplicate member 'size' in class 'Box'")])
+
+    def test_accepts_object_as_parent(self):
+        symbols, _ = collect_global_symbols(parse("class Box : Object {}"))
+
+        self.assertEqual(check_parent_classes(symbols), [])
+
+    def test_reports_unknown_parent(self):
+        symbols, _ = collect_global_symbols(parse("class Box : Missing {}"))
+
+        self.assertEqual(
+            check_parent_classes(symbols),
+            [(14, "class 'Box' extends unknown class 'Missing'")],
         )
 
     def test_reports_main_with_parameters(self):

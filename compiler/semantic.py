@@ -66,3 +66,77 @@ def check_main_function(symbols: dict) -> list[SemanticDiagnostic]:
         return [name_error("main must have signature void main(void)")]
 
     return []
+
+
+def collect_class_members(
+    symbols: dict,
+) -> tuple[dict, list[SemanticDiagnostic]]:
+    """Turn each class's parser member list into field and method dictionaries.
+
+    The input is the global table from `collect_global_symbols`. The returned
+    table keeps each class parent and makes members easy to look up by name.
+    """
+    updated_symbols = {
+        "functions": symbols["functions"],
+        "classes": {},
+    }
+    errors = []
+
+    for class_name, class_info in symbols["classes"].items():
+        class_details = {
+            "parent": class_info["parent"],
+            "fields": {},
+            "methods": {},
+        }
+        member_names = set()
+
+        for member in class_info["members"]:
+            if member[0] == "var_def":
+                _, data_type, field_names = member
+                for field_name in field_names:
+                    if field_name in member_names:
+                        errors.append(
+                            name_error(
+                                f"duplicate member {field_name!r} in class {class_name!r}"
+                            )
+                        )
+                        continue
+                    member_names.add(field_name)
+                    class_details["fields"][field_name] = data_type
+
+            elif member[0] == "method":
+                _, return_type, method_name, parameters, body = member
+                if method_name in member_names:
+                    errors.append(
+                        name_error(
+                            f"duplicate member {method_name!r} in class {class_name!r}"
+                        )
+                    )
+                    continue
+                member_names.add(method_name)
+                class_details["methods"][method_name] = {
+                    "return_type": return_type,
+                    "parameters": parameters,
+                    "body": body,
+                }
+
+        updated_symbols["classes"][class_name] = class_details
+
+    return updated_symbols, errors
+
+
+def check_parent_classes(symbols: dict) -> list[SemanticDiagnostic]:
+    """Report classes whose named parent is not defined in the class table."""
+    errors = []
+    classes = symbols["classes"]
+
+    for class_name, class_info in classes.items():
+        parent_name = class_info["parent"]
+        if parent_name != "Object" and parent_name not in classes:
+            errors.append(
+                name_error(
+                    f"class {class_name!r} extends unknown class {parent_name!r}"
+                )
+            )
+
+    return errors
