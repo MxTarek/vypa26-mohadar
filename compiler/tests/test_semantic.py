@@ -750,6 +750,59 @@ class CallArgumentTests(unittest.TestCase):
         self.assertEqual(self._check_source(source), [])
 
 
+class AssignmentTypeTests(unittest.TestCase):
+    def _check_source(self, source):
+        symbols, _ = collect_global_symbols(parse(source))
+        symbols, _ = collect_class_members(symbols)
+        return check_local_names(symbols)
+
+    def test_rejects_assigning_string_to_integer_variable(self):
+        source = 'void main(void) { int count; count = "wrong"; }'
+
+        self.assertEqual(
+            self._check_source(source),
+            [
+                (13, "cannot assign value of type 'string' to variable 'count' "
+                 "of type 'int'")
+            ],
+        )
+
+    def test_accepts_assigning_a_subclass_to_parent_variable(self):
+        source = """
+        class Base : Object {}
+        class Child : Base {}
+        void main(void) { Base item; Child child; item = child; }
+        """
+
+        self.assertEqual(self._check_source(source), [])
+
+    def test_rejects_assigning_parent_to_child_variable(self):
+        source = """
+        class Base : Object {}
+        class Child : Base {}
+        void main(void) { Base item; Child child; child = item; }
+        """
+
+        self.assertEqual(
+            self._check_source(source),
+            [
+                (13, "cannot assign value of type 'Base' to variable 'child' "
+                 "of type 'Child'")
+            ],
+        )
+
+    def test_checks_field_assignment_types(self):
+        source = 'class Box : Object { int size; } void main(void) { Box box; box.size = "wrong"; }'
+
+        self.assertEqual(
+            self._check_source(source),
+            [
+                (13, "cannot assign value of type 'string' to field 'size' "
+                 "of type 'int'")
+            ],
+        )
+
+
 class MemberAccessTests(unittest.TestCase):
     def test_accepts_members_found_on_a_parent_class(self):
         source = """

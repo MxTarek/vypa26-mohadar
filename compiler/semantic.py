@@ -317,6 +317,39 @@ def _is_subclass_of(class_name: str, expected_class: str, symbols: dict) -> bool
     return False
 
 
+def _is_type_compatible(actual_type: str, expected_type: str, symbols: dict) -> bool:
+    """Apply VYPlanguage's exact-type and subclass-assignment rules."""
+    if actual_type == expected_type:
+        return True
+    if actual_type in symbols["classes"] and expected_type in symbols["classes"]:
+        return _is_subclass_of(actual_type, expected_type, symbols)
+    return False
+
+
+def _check_assignment_type(
+    value: tuple,
+    expected_type: str | None,
+    target_description: str,
+    scopes: list[dict],
+    symbols: dict,
+    current_class: str | None,
+) -> list[SemanticDiagnostic]:
+    """Compare an assigned expression with the type required by its target."""
+    if expected_type is None:
+        return []
+
+    actual_type = get_expression_type(value, scopes, symbols, current_class)
+    if actual_type is None or _is_type_compatible(actual_type, expected_type, symbols):
+        return []
+
+    return [
+        type_error(
+            f"cannot assign value of type {actual_type!r} to {target_description} "
+            f"of type {expected_type!r}"
+        )
+    ]
+
+
 def _check_call_arguments(
     callable_name: str,
     arguments: list,
@@ -353,10 +386,7 @@ def _check_call_arguments(
         )
         if actual_type is None:
             continue
-        is_compatible = actual_type == expected_type
-        if expected_type in symbols["classes"] and actual_type in symbols["classes"]:
-            is_compatible = _is_subclass_of(actual_type, expected_type, symbols)
-        if not is_compatible:
+        if not _is_type_compatible(actual_type, expected_type, symbols):
             errors.append(
                 type_error(
                     f"argument {index} of {callable_kind} {callable_name!r} "
@@ -728,7 +758,8 @@ def _check_statement_names(
 
         elif statement_kind == "assign":
             variable_name, value = statement[1], statement[2]
-            if find_variable_type(variable_name, scopes) is None:
+            variable_type = find_variable_type(variable_name, scopes)
+            if variable_type is None:
                 errors.append(
                     name_error(
                         f"variable {variable_name!r} is not defined in {context}"
@@ -738,6 +769,16 @@ def _check_statement_names(
                 check_expression_names(
                     value, scopes, function_names, class_names, context,
                     symbols, current_class,
+                )
+            )
+            errors.extend(
+                _check_assignment_type(
+                    value,
+                    variable_type,
+                    f"variable {variable_name!r}",
+                    scopes,
+                    symbols,
+                    current_class,
                 )
             )
 
@@ -752,6 +793,22 @@ def _check_statement_names(
                     function_names,
                     class_names,
                     context,
+                    symbols,
+                    current_class,
+                )
+            )
+            field_type = get_expression_type(
+                ("field_access", object_expression, field_name),
+                scopes,
+                symbols,
+                current_class,
+            )
+            errors.extend(
+                _check_assignment_type(
+                    value,
+                    field_type,
+                    f"field {field_name!r}",
+                    scopes,
                     symbols,
                     current_class,
                 )
