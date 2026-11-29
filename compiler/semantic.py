@@ -254,16 +254,32 @@ def find_variable_type(name: str, scopes: list[dict]) -> str | None:
     return None
 
 
+def _check_type_name(
+    type_name: str,
+    class_names: set[str],
+    context: str,
+    allow_void: bool = False,
+) -> list[SemanticDiagnostic]:
+    """Return a code-14 diagnostic when a declared type name is unknown."""
+    if type_name in ("int", "string") or type_name in class_names:
+        return []
+    if allow_void and type_name == "void":
+        return []
+    return [name_error(f"type {type_name!r} in {context} is not defined")]
+
+
 def check_expression_names(
     expression: tuple,
     scopes: list[dict],
     function_names: set[str],
+    class_names: set[str],
     context: str,
 ) -> list[SemanticDiagnostic]:
-    """Find undefined variable/function names inside one expression tuple.
+    """Check names and class types used inside one expression tuple.
 
-    `expression` comes from the parser tree. `scopes` holds visible variables,
-    and `function_names` holds user and built-in functions that may be called.
+    The tuple comes from the parser tree. `scopes`, `function_names`, and
+    `class_names` tell the check which variables, functions, and types exist.
+    The result contains code/message pairs for any missing names.
     """
     expression_kind = expression[0]
 
@@ -279,18 +295,31 @@ def check_expression_names(
 
     if expression_kind == "binary":
         errors = check_expression_names(
-            expression[2], scopes, function_names, context
+            expression[2], scopes, function_names, class_names, context
         )
         errors.extend(
-            check_expression_names(expression[3], scopes, function_names, context)
+            check_expression_names(
+                expression[3], scopes, function_names, class_names, context
+            )
         )
         return errors
 
     if expression_kind in ("unary", "cast"):
-        return check_expression_names(expression[-1], scopes, function_names, context)
+        errors = []
+        if expression_kind == "cast":
+            cast_type = expression[1]
+            errors.extend(_check_type_name(cast_type, class_names, context))
+        errors.extend(
+            check_expression_names(
+                expression[-1], scopes, function_names, class_names, context
+            )
+        )
+        return errors
 
     if expression_kind == "field_access":
-        return check_expression_names(expression[1], scopes, function_names, context)
+        return check_expression_names(
+            expression[1], scopes, function_names, class_names, context
+        )
 
     if expression_kind == "function_call_expr":
         errors = []
@@ -299,21 +328,31 @@ def check_expression_names(
             errors.append(name_error(f"function {function_name!r} is not defined"))
         for argument in expression[2]:
             errors.extend(
-                check_expression_names(argument, scopes, function_names, context)
+                check_expression_names(
+                    argument, scopes, function_names, class_names, context
+                )
             )
         return errors
 
     if expression_kind == "method_call_expr":
         errors = check_expression_names(
-            expression[1], scopes, function_names, context
+            expression[1], scopes, function_names, class_names, context
         )
         for argument in expression[3]:
             errors.extend(
-                check_expression_names(argument, scopes, function_names, context)
+                check_expression_names(
+                    argument, scopes, function_names, class_names, context
+                )
             )
         return errors
 
-    if expression_kind in ("int_lit", "str_lit", "this", "super", "new"):
+    if expression_kind == "new":
+        class_name = expression[1]
+        if class_name not in class_names:
+            return [name_error(f"class {class_name!r} is not defined")]
+        return []
+
+    if expression_kind in ("int_lit", "str_lit", "this", "super"):
         return []
 
     raise ValueError(f"unsupported expression kind: {expression_kind!r}")
@@ -324,9 +363,14 @@ def _check_statement_names(
     scopes: list[dict],
     global_names: set,
     function_names: set[str],
+    class_names: set[str],
     context: str,
 ) -> list[SemanticDiagnostic]:
-    """Read one block, checking declarations and variable uses in source order."""
+    """Read one block and check declarations, types, and uses in source order.
+
+    The parser supplies `statements`; the scope and symbol-name sets come from
+    the caller. The returned diagnostics go back to `check_local_names`.
+    """
     errors = []
 
     for statement in statements:
@@ -334,6 +378,7 @@ def _check_statement_names(
 
         if statement_kind == "var_def":
             data_type, names = statement[1], statement[2]
+            errors.extend(_check_type_name(data_type, class_names, context))
             for name in names:
                 if name in scopes[-1]:
                     errors.append(name_error(f"duplicate variable {name!r} in {context}"))
@@ -355,51 +400,79 @@ def _check_statement_names(
                     )
                 )
             errors.extend(
-                check_expression_names(value, scopes, function_names, context)
+                check_expression_names(
+                    value, scopes, function_names, class_names, context
+                )
             )
 
         elif statement_kind == "field_assign":
             object_expression, value = statement[1], statement[3]
             errors.extend(
                 check_expression_names(
-                    object_expression, scopes, function_names, context
+                    object_expression, scopes, function_names, class_names, context
                 )
             )
             errors.extend(
-                check_expression_names(value, scopes, function_names, context)
+                check_expression_names(
+                    value, scopes, function_names, class_names, context
+                )
             )
 
         elif statement_kind == "if_else":
             condition, then_body, else_body = statement[1], statement[2], statement[3]
             errors.extend(
-                check_expression_names(condition, scopes, function_names, context)
-            )
-            errors.extend(
-                _check_statement_names(
-                    then_body, scopes + [{}], global_names, function_names, context
+                check_expression_names(
+                    condition, scopes, function_names, class_names, context
                 )
             )
             errors.extend(
                 _check_statement_names(
-                    else_body, scopes + [{}], global_names, function_names, context
+                    then_body,
+                    scopes + [{}],
+                    global_names,
+                    function_names,
+                    class_names,
+                    context,
+                )
+            )
+            errors.extend(
+                _check_statement_names(
+                    else_body,
+                    scopes + [{}],
+                    global_names,
+                    function_names,
+                    class_names,
+                    context,
                 )
             )
 
         elif statement_kind == "while":
             condition, body = statement[1], statement[2]
             errors.extend(
-                check_expression_names(condition, scopes, function_names, context)
+                check_expression_names(
+                    condition, scopes, function_names, class_names, context
+                )
             )
             errors.extend(
                 _check_statement_names(
-                    body, scopes + [{}], global_names, function_names, context
+                    body,
+                    scopes + [{}],
+                    global_names,
+                    function_names,
+                    class_names,
+                    context,
                 )
             )
 
         elif statement_kind == "block":
             errors.extend(
                 _check_statement_names(
-                    statement[1], scopes + [{}], global_names, function_names, context
+                    statement[1],
+                    scopes + [{}],
+                    global_names,
+                    function_names,
+                    class_names,
+                    context,
                 )
             )
 
@@ -407,7 +480,7 @@ def _check_statement_names(
             if statement[1] is not None:
                 errors.extend(
                     check_expression_names(
-                        statement[1], scopes, function_names, context
+                        statement[1], scopes, function_names, class_names, context
                     )
                 )
 
@@ -417,16 +490,22 @@ def _check_statement_names(
                 errors.append(name_error(f"function {function_name!r} is not defined"))
             for argument in statement[2]:
                 errors.extend(
-                    check_expression_names(argument, scopes, function_names, context)
+                    check_expression_names(
+                        argument, scopes, function_names, class_names, context
+                    )
                 )
 
         elif statement_kind == "method_call":
             errors.extend(
-                check_expression_names(statement[1], scopes, function_names, context)
+                check_expression_names(
+                    statement[1], scopes, function_names, class_names, context
+                )
             )
             for argument in statement[3]:
                 errors.extend(
-                    check_expression_names(argument, scopes, function_names, context)
+                    check_expression_names(
+                        argument, scopes, function_names, class_names, context
+                    )
                 )
 
         else:
@@ -440,14 +519,18 @@ def _check_callable_names(
     body: list,
     global_names: set,
     function_names: set[str],
+    class_names: set[str],
+    return_type: str,
     context: str,
 ) -> list[SemanticDiagnostic]:
-    """Read a signature and body, checking declaration and use names together."""
+    """Read one signature/body and check its names and declared types."""
     errors = []
     parameter_scope = {}
+    errors.extend(_check_type_name(return_type, class_names, context, allow_void=True))
 
     for parameter in parameters:
         name, data_type = parameter[2], parameter[1]
+        errors.extend(_check_type_name(data_type, class_names, context))
         if name in parameter_scope:
             errors.append(name_error(f"duplicate variable {name!r} in {context}"))
         elif name in global_names:
@@ -461,20 +544,27 @@ def _check_callable_names(
 
     errors.extend(
         _check_statement_names(
-            body, [parameter_scope], global_names, function_names, context
+            body,
+            [parameter_scope],
+            global_names,
+            function_names,
+            class_names,
+            context,
         )
     )
     return errors
 
 
 def check_local_names(symbols: dict) -> list[SemanticDiagnostic]:
-    """Check declarations and variable uses in all functions and methods.
+    """Check declared types and variable/function names in all callables.
 
     `symbols` comes from the global and class-member collectors. Each body is
     read in source order, so a variable is visible only after its declaration.
+    The result is the list of diagnostics for the later compiler driver.
     """
     errors = []
     function_names = set(symbols["functions"]) | BUILTIN_FUNCTION_NAMES
+    class_names = set(symbols["classes"])
     global_names = (
         set(symbols["functions"])
         | set(symbols["classes"])
@@ -489,6 +579,8 @@ def check_local_names(symbols: dict) -> list[SemanticDiagnostic]:
                 function_info["body"],
                 global_names,
                 function_names,
+                class_names,
+                function_info["return_type"],
                 context,
             )
         )
@@ -502,8 +594,14 @@ def check_local_names(symbols: dict) -> list[SemanticDiagnostic]:
                     method_info["body"],
                     global_names,
                     function_names,
+                    class_names,
+                    method_info["return_type"],
                     context,
                 )
             )
+
+        for field_name, data_type in class_info["fields"].items():
+            context = f"field {field_name!r} in class {class_name!r}"
+            errors.extend(_check_type_name(data_type, class_names, context))
 
     return errors

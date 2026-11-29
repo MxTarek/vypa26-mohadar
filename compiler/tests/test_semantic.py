@@ -340,7 +340,9 @@ class VariableLookupTests(unittest.TestCase):
         expression = ("var", "missing")
 
         self.assertEqual(
-            check_expression_names(expression, [{}], set(), "function 'main'"),
+            check_expression_names(
+                expression, [{}], set(), set(), "function 'main'"
+            ),
             [(14, "variable 'missing' is not defined in function 'main'")],
         )
 
@@ -349,7 +351,7 @@ class VariableLookupTests(unittest.TestCase):
 
         self.assertEqual(
             check_expression_names(
-                expression, [{"left": "int"}], set(), "function 'main'"
+                expression, [{"left": "int"}], set(), set(), "function 'main'"
             ),
             [(14, "variable 'right' is not defined in function 'main'")],
         )
@@ -359,7 +361,11 @@ class VariableLookupTests(unittest.TestCase):
 
         self.assertEqual(
             check_expression_names(
-                expression, [{}], BUILTIN_FUNCTION_NAMES, "function 'main'"
+                expression,
+                [{}],
+                BUILTIN_FUNCTION_NAMES,
+                set(),
+                "function 'main'",
             ),
             [(14, "variable 'missing' is not defined in function 'main'")],
         )
@@ -368,20 +374,46 @@ class VariableLookupTests(unittest.TestCase):
         expression = ("field_access", ("var", "box"), "size")
 
         self.assertEqual(
-            check_expression_names(expression, [{}], set(), "function 'main'"),
+            check_expression_names(
+                expression, [{}], set(), set(), "function 'main'"
+            ),
             [(14, "variable 'box' is not defined in function 'main'")],
         )
 
     def test_expression_check_rejects_an_unknown_tree_kind(self):
         with self.assertRaisesRegex(ValueError, "unsupported expression kind"):
-            check_expression_names(("new_expression_kind",), [{}], set(), "test")
+            check_expression_names(
+                ("new_expression_kind",), [{}], set(), set(), "test"
+            )
 
     def test_expression_reports_undefined_function(self):
         expression = ("function_call_expr", "missing", [])
 
         self.assertEqual(
-            check_expression_names(expression, [{}], set(), "function 'main'"),
+            check_expression_names(
+                expression, [{}], set(), set(), "function 'main'"
+            ),
             [(14, "function 'missing' is not defined")],
+        )
+
+    def test_expression_requires_cast_type_to_be_defined(self):
+        expression = ("cast", "Missing", ("int_lit", "1"))
+
+        self.assertEqual(
+            check_expression_names(
+                expression, [{}], set(), {"Object"}, "function 'main'"
+            ),
+            [(14, "type 'Missing' in function 'main' is not defined")],
+        )
+
+    def test_expression_requires_new_class_to_be_defined(self):
+        expression = ("new", "Missing")
+
+        self.assertEqual(
+            check_expression_names(
+                expression, [{}], set(), {"Object"}, "function 'main'"
+            ),
+            [(14, "class 'Missing' is not defined")],
         )
 
 
@@ -464,10 +496,62 @@ class VariableReferenceTests(unittest.TestCase):
 
         self.assertEqual(errors, [(14, "duplicate function definition 'readInt'")])
 
+    def test_reports_unknown_class_in_parameter_type(self):
+        source = "void use(Missing value) {} void main(void) {}"
+        symbols, _ = collect_global_symbols(parse(source))
+        symbols, _ = collect_class_members(symbols)
+
+        self.assertEqual(
+            check_local_names(symbols),
+            [(14, "type 'Missing' in function 'use' is not defined")],
+        )
+
+    def test_reports_unknown_class_in_return_type(self):
+        source = "Missing create(void) {} void main(void) {}"
+        symbols, _ = collect_global_symbols(parse(source))
+        symbols, _ = collect_class_members(symbols)
+
+        self.assertEqual(
+            check_local_names(symbols),
+            [(14, "type 'Missing' in function 'create' is not defined")],
+        )
+
+    def test_reports_unknown_class_in_field_type(self):
+        source = "class Box : Object { Missing item; } void main(void) {}"
+        symbols, _ = collect_global_symbols(parse(source))
+        symbols, _ = collect_class_members(symbols)
+
+        self.assertEqual(
+            check_local_names(symbols),
+            [(14, "type 'Missing' in field 'item' in class 'Box' is not defined")],
+        )
+
+    def test_reports_unknown_class_created_with_new(self):
+        source = "void main(void) { Object item; item = new Missing; }"
+        symbols, _ = collect_global_symbols(parse(source))
+        symbols, _ = collect_class_members(symbols)
+
+        self.assertEqual(
+            check_local_names(symbols),
+            [(14, "class 'Missing' is not defined")],
+        )
+
+    def test_accepts_a_declared_class_as_a_type(self):
+        source = """
+        class Box : Object {}
+        Box create(Box input) { return input; }
+        void main(void) { Box item; item = new Box; }
+        """
+        symbols, _ = collect_global_symbols(parse(source))
+        symbols, _ = collect_class_members(symbols)
+
+        self.assertEqual(check_local_names(symbols), [])
+
     def test_statement_check_rejects_an_unknown_tree_kind(self):
         symbols = {
             "functions": {
                 "main": {
+                    "return_type": "void",
                     "parameters": [],
                     "body": [("new_statement_kind",)],
                 }
