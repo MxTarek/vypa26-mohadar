@@ -140,3 +140,32 @@ def check_parent_classes(symbols: dict) -> list[SemanticDiagnostic]:
             )
 
     return errors
+
+
+def check_inheritance_cycles(symbols: dict) -> list[SemanticDiagnostic]:
+    """Report parent links that eventually lead back to the starting class."""
+    errors = []
+    classes = symbols["classes"]
+    reported_cycles = set()
+
+    for class_name in classes:
+        path = []
+        current = class_name
+
+        while current in classes:
+            if current in path:
+                cycle_start = path.index(current)
+                cycle = path[cycle_start:]
+                cycle_key = frozenset(cycle)
+
+                # The same cycle can be found again when starting at another class.
+                if cycle_key not in reported_cycles:
+                    cycle_path = " -> ".join(cycle + [current])
+                    errors.append(name_error(f"inheritance cycle: {cycle_path}"))
+                    reported_cycles.add(cycle_key)
+                break
+
+            path.append(current)
+            current = classes[current]["parent"]
+
+    return errors

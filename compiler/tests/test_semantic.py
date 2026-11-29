@@ -3,6 +3,7 @@ import unittest
 from compiler.parser import parse
 from compiler.semantic import (
     check_main_function,
+    check_inheritance_cycles,
     check_parent_classes,
     collect_class_members,
     collect_global_symbols,
@@ -152,6 +153,23 @@ class ClassSymbolTests(unittest.TestCase):
         self.assertEqual(
             check_parent_classes(symbols),
             [(14, "class 'Box' extends unknown class 'Missing'")],
+        )
+
+    def test_accepts_a_parent_chain_without_cycles(self):
+        source = "class Base : Object {} class Child : Base {}"
+        symbols, _ = collect_global_symbols(parse(source))
+        symbols, _ = collect_class_members(symbols)
+
+        self.assertEqual(check_inheritance_cycles(symbols), [])
+
+    def test_reports_inheritance_cycle_once(self):
+        source = "class First : Second {} class Second : First {}"
+        symbols, _ = collect_global_symbols(parse(source))
+        symbols, _ = collect_class_members(symbols)
+
+        self.assertEqual(
+            check_inheritance_cycles(symbols),
+            [(14, "inheritance cycle: First -> Second -> First")],
         )
 
     def test_reports_main_with_parameters(self):
