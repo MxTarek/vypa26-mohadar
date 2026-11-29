@@ -48,3 +48,8 @@ Work happens on a branch per block, then a PR into `main`.
 - [Course page](https://www.fit.vut.cz/study/course/VYPa/.en)
 - This repo: compiler code in `compiler/`
 - Interpreter on Merlin: `java -jar /pub/courses/vyp/vypint/vypint-1.0.jar program.vc`
+
+## Code guides
+
+- [Compiler notes](compiler/docs/README.md)
+- [Semantic analyzer guide](compiler/docs/semantic/README.md)
