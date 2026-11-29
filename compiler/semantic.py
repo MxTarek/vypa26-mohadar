@@ -21,8 +21,20 @@ def collect_global_symbols(program: tuple) -> tuple[dict, list[SemanticDiagnosti
 
     `program` is the tuple tree returned by the parser. Each function or class
     goes into its own dictionary, where later checks can look it up by name.
+    The built-in Object class is added so its methods are available to checks.
     """
-    symbols = {"functions": {}, "classes": {}}
+    symbols = {
+        "functions": {},
+        "classes": {
+            "Object": {
+                "parent": None,
+                "members": [
+                    ("method", "string", "toString", [], []),
+                    ("method", "string", "getClass", [], []),
+                ],
+            }
+        },
+    }
     errors = []
 
     for definition in program[1]:
@@ -126,13 +138,13 @@ def collect_class_members(
 
 
 def check_parent_classes(symbols: dict) -> list[SemanticDiagnostic]:
-    """Report classes whose named parent is not defined in the class table."""
+    """Read the class table and return code 14 for parents with no definition."""
     errors = []
     classes = symbols["classes"]
 
     for class_name, class_info in classes.items():
         parent_name = class_info["parent"]
-        if parent_name != "Object" and parent_name not in classes:
+        if parent_name is not None and parent_name not in classes:
             errors.append(
                 name_error(
                     f"class {class_name!r} extends unknown class {parent_name!r}"
@@ -143,7 +155,7 @@ def check_parent_classes(symbols: dict) -> list[SemanticDiagnostic]:
 
 
 def check_inheritance_cycles(symbols: dict) -> list[SemanticDiagnostic]:
-    """Report parent links that eventually lead back to the starting class."""
+    """Read class parent links and return code 14 for any inheritance cycle."""
     errors = []
     classes = symbols["classes"]
     reported_cycles = set()
@@ -167,5 +179,62 @@ def check_inheritance_cycles(symbols: dict) -> list[SemanticDiagnostic]:
 
             path.append(current)
             current = classes[current]["parent"]
+
+    return errors
+
+
+def check_inherited_members(symbols: dict) -> list[SemanticDiagnostic]:
+    """Check fields and method signatures against every class in each parent chain.
+
+    `symbols` must be the class tables returned by `collect_class_members`.
+    The result is a list of code/message pairs for invalid field redefinitions
+    and incompatible method overrides.
+    """
+    errors = []
+    classes = symbols["classes"]
+
+    for class_name, class_info in classes.items():
+        checked_fields = set()
+        checked_methods = set()
+        checked_ancestors = set()
+        parent_name = class_info["parent"]
+
+        while parent_name in classes and parent_name not in checked_ancestors:
+            parent_info = classes[parent_name]
+
+            for field_name in class_info["fields"]:
+                if field_name in parent_info["fields"] and field_name not in checked_fields:
+                    errors.append(
+                        name_error(
+                            f"field {field_name!r} in class {class_name!r} "
+                            "redefines an inherited field"
+                        )
+                    )
+                    checked_fields.add(field_name)
+
+            for method_name, method_info in class_info["methods"].items():
+                parent_method = parent_info["methods"].get(method_name)
+                if parent_method is None or method_name in checked_methods:
+                    continue
+
+                checked_methods.add(method_name)
+                parameter_types = [parameter[1] for parameter in method_info["parameters"]]
+                parent_parameter_types = [
+                    parameter[1] for parameter in parent_method["parameters"]
+                ]
+                same_signature = (
+                    method_info["return_type"] == parent_method["return_type"]
+                    and parameter_types == parent_parameter_types
+                )
+                if not same_signature:
+                    errors.append(
+                        type_error(
+                            f"method {method_name!r} in class {class_name!r} "
+                            "has an incompatible override signature"
+                        )
+                    )
+
+            checked_ancestors.add(parent_name)
+            parent_name = parent_info["parent"]
 
     return errors

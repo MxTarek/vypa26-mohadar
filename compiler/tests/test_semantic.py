@@ -4,6 +4,7 @@ from compiler.parser import parse
 from compiler.semantic import (
     check_main_function,
     check_inheritance_cycles,
+    check_inherited_members,
     check_parent_classes,
     collect_class_members,
     collect_global_symbols,
@@ -170,6 +171,58 @@ class ClassSymbolTests(unittest.TestCase):
         self.assertEqual(
             check_inheritance_cycles(symbols),
             [(14, "inheritance cycle: First -> Second -> First")],
+        )
+
+    def test_object_has_its_builtin_methods(self):
+        symbols, _ = collect_global_symbols(parse("void main(void) {}"))
+        symbols, _ = collect_class_members(symbols)
+
+        self.assertEqual(
+            set(symbols["classes"]["Object"]["methods"]),
+            {"toString", "getClass"},
+        )
+
+    def test_rejects_redefining_an_inherited_field(self):
+        source = "class Base : Object { int id; } class Child : Base { int id; }"
+        symbols, _ = collect_global_symbols(parse(source))
+        symbols, _ = collect_class_members(symbols)
+
+        self.assertEqual(
+            check_inherited_members(symbols),
+            [(14, "field 'id' in class 'Child' redefines an inherited field")],
+        )
+
+    def test_accepts_method_override_with_same_types(self):
+        source = """
+        class Base : Object { int value(int oldName) { return oldName; } }
+        class Child : Base { int value(int newName) { return newName; } }
+        """
+        symbols, _ = collect_global_symbols(parse(source))
+        symbols, _ = collect_class_members(symbols)
+
+        self.assertEqual(check_inherited_members(symbols), [])
+
+    def test_rejects_method_override_with_different_types(self):
+        source = """
+        class Base : Object { int value(int number) { return number; } }
+        class Child : Base { string value(string text) { return text; } }
+        """
+        symbols, _ = collect_global_symbols(parse(source))
+        symbols, _ = collect_class_members(symbols)
+
+        self.assertEqual(
+            check_inherited_members(symbols),
+            [(13, "method 'value' in class 'Child' has an incompatible override signature")],
+        )
+
+    def test_checks_override_of_builtin_object_method(self):
+        source = "class Box : Object { int toString(void) { return 0; } }"
+        symbols, _ = collect_global_symbols(parse(source))
+        symbols, _ = collect_class_members(symbols)
+
+        self.assertEqual(
+            check_inherited_members(symbols),
+            [(13, "method 'toString' in class 'Box' has an incompatible override signature")],
         )
 
     def test_reports_main_with_parameters(self):
