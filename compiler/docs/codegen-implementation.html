@@ -1,0 +1,310 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Code Generator Implementation — VYPa26</title>
+  <style>
+    :root {
+      --purple: #cc98ff;
+      --cyan: #9ad7e8;
+      --blue: #0000c8;
+      --red: #ff3200;
+      --ink: #1a1a1a;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      background: #d8d8d8;
+      color: var(--ink);
+      font-family: "Times New Roman", Times, serif;
+      font-size: 18px;
+      font-weight: 700;
+      line-height: 1.28;
+    }
+    .page {
+      width: 297mm;
+      height: 210mm;
+      margin: 10px auto;
+      padding: 8px 28px 12px;
+      background: #fff;
+      box-shadow: 0 1px 8px rgba(0,0,0,.22);
+      overflow: hidden;
+      display: flex;
+      flex-direction: column;
+    }
+    .page-no {
+      text-align: center;
+      font-size: 16px;
+      font-weight: 700;
+      margin: 0 0 2px;
+    }
+    .title-box {
+      align-self: center;
+      background: var(--purple);
+      border: 2px solid #111;
+      padding: 4px 28px;
+      margin: 0 0 8px;
+      font-size: 28px;
+      font-weight: 900;
+    }
+    .cols {
+      display: grid;
+      grid-template-columns: 1.05fr 0.95fr;
+      gap: 10px 16px;
+      flex: 1;
+      min-height: 0;
+    }
+    .label { color: var(--red); font-weight: 900; }
+    .blue { color: var(--blue); font-weight: 900; }
+    .ink { font-weight: 700; }
+    hr.sep { border: 0; border-top: 2px solid #111; margin: 8px 0; }
+    ul { margin: 0; padding-left: 1.1em; }
+    li { margin: 0.18em 0; font-weight: 700; }
+    code, .mono {
+      font-family: Consolas, "Courier New", monospace;
+      font-size: 0.9em;
+      font-weight: 700;
+    }
+    .box {
+      background: var(--cyan);
+      border: 2px solid #111;
+      padding: 6px 10px;
+      font-weight: 900;
+    }
+    .box.center { text-align: center; font-size: 16px; }
+    .codeblock {
+      background: #f4fbff;
+      border: 2px solid #111;
+      padding: 6px 8px;
+      margin: 4px 0 0;
+      font-family: Consolas, "Courier New", monospace;
+      font-size: 13px;
+      font-weight: 700;
+      line-height: 1.32;
+      white-space: pre;
+      overflow: hidden;
+    }
+    .kw { color: var(--blue); font-weight: 900; }
+    .fn { color: var(--red); font-weight: 900; }
+    .cm { color: #666; font-weight: 700; font-style: italic; }
+    .nt { color: var(--blue); font-style: italic; font-weight: 900; }
+    .tm { color: var(--red); font-weight: 900; }
+    .grammar {
+      font-family: Consolas, "Courier New", monospace;
+      font-size: 14px;
+      font-weight: 700;
+      line-height: 1.35;
+      margin: 4px 0 0;
+      white-space: pre;
+    }
+    .flow {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 4px;
+      flex-wrap: nowrap;
+      margin: 6px 0 2px;
+    }
+    .flow .node {
+      border: 2px solid #111;
+      background: #fff;
+      padding: 4px 7px;
+      font-size: 13px;
+      font-weight: 900;
+      text-align: center;
+      line-height: 1.15;
+      min-width: 0;
+    }
+    .flow .node.hi { background: var(--cyan); }
+    .flow .node.lo { background: #f4e9ff; }
+    .flow .arr {
+      font-size: 18px;
+      font-weight: 900;
+      color: var(--blue);
+      flex: 0 0 auto;
+    }
+    .flow-caption {
+      text-align: center;
+      font-size: 14px;
+      margin: 2px 0 0;
+    }
+    @media print {
+      body { background: #fff; }
+      .page { margin: 0; box-shadow: none; page-break-after: always; }
+      .page:last-child { page-break-after: auto; }
+      @page { size: A4 landscape; margin: 0; }
+    }
+    @media screen and (max-width: 1100px) {
+      .page { width: min(100% - 12px, 980px); height: auto; min-height: 640px; }
+      .cols { grid-template-columns: 1fr; }
+      .codeblock, .grammar { white-space: pre-wrap; }
+      .flow { flex-wrap: wrap; }
+    }
+  </style>
+</head>
+<body>
+
+  <!-- PAGE 1 -->
+  <article class="page">
+    <p class="page-no">1/2</p>
+    <h1 class="title-box">Code generator — Blocks and GetReg</h1>
+
+    <div class="cols">
+      <section>
+        <div class="box">
+          <span class="label">Definition:</span>
+          The back-end takes a checked program and its symbol table.
+          Each function is lowered to <span class="blue">three-address code</span>,
+          split into <span class="blue">basic blocks</span>, and emitted as
+          <span class="blue">VYPcode 1.0</span> with <span class="blue">GetReg</span>.
+        </div>
+
+        <ul style="margin-top:8px">
+          <li><span class="label">Input:</span> symbol table from the semantic analyzer</li>
+          <li><span class="label">Output:</span> one VYPcode text file</li>
+          <li><span class="label">Registers:</span>
+              <span class="tm">$0</span>–<span class="tm">$5</span> allocatable,
+              <span class="tm">$6</span> scratch,
+              <span class="tm">$7</span> frame pointer (<code>ALIAS FP $7</code>)</li>
+        </ul>
+
+        <hr class="sep">
+
+        <ul>
+          <li><span class="label">Method</span> (one function or method at a time):</li>
+        </ul>
+        <ul>
+          <li><span class="fn">Lowerer</span> walks the body and emits quads</li>
+          <li>Leaders: first instruction, a jump target, the instruction after <span class="tm">goto</span> / <span class="tm">ifz</span> / <span class="tm">ret</span></li>
+          <li>Next-use is filled by scanning each block backward</li>
+          <li>User variables start live; temporaries start dead</li>
+          <li>Live user variables are stored before a block ends</li>
+          <li>An integer operation with two constants is folded; division by zero is left for the interpreter</li>
+        </ul>
+
+        <div class="box center" style="margin-top:8px">
+          <span class="label">Note:</span>
+          <span class="tm">&amp;&amp;</span> and <span class="tm">||</span> evaluate both operands.
+        </div>
+      </section>
+
+      <section>
+        <ul>
+          <li><span class="label">Illustration:</span> symbols to VYPcode</li>
+        </ul>
+        <div class="flow" aria-label="Code generator pipeline">
+          <div class="node lo">symbols</div>
+          <div class="arr">→</div>
+          <div class="node">Lowerer<br>3AC</div>
+          <div class="arr">→</div>
+          <div class="node hi">basic<br>blocks</div>
+          <div class="arr">→</div>
+          <div class="node hi">GetReg</div>
+          <div class="arr">→</div>
+          <div class="node lo">VYPcode<br><span class="tm">.vc</span></div>
+        </div>
+        <p class="flow-caption">
+          address table = reg / memory / nowhere · association table = who owns <span class="tm">$0</span>–<span class="tm">$5</span>
+        </p>
+
+        <hr class="sep">
+
+        <ul>
+          <li><span class="label">Stack frame</span> after the prologue:</li>
+        </ul>
+        <pre class="grammar"><span class="tm">[$FP-n] … [$FP-1]</span>  arguments, left to right
+                     (<span class="kw">this</span> is the first argument of a method)
+<span class="tm">[$FP]</span>              return address written by CALL
+<span class="tm">[$FP+1]</span>            saved frame pointer
+<span class="tm">[$FP+2] …</span>         locals, then temporaries
+
+caller:  SET [$SP], arg ; ADDI $SP, $SP, 1
+         CALL [$SP], label
+return:  value in <span class="tm">$0</span>
+         SET $SP, $FP ; SET $FP, [$FP+1] ; RETURN [$SP]</pre>
+
+        <div class="box center" style="margin-top:8px">
+          <code>compiler/codegen.py</code> · <span class="fn">compile_source</span> / <span class="fn">generate_code</span>
+        </div>
+      </section>
+    </div>
+  </article>
+
+  <!-- PAGE 2 -->
+  <article class="page">
+    <p class="page-no">2/2</p>
+    <h1 class="title-box">Code generator — Objects and calls</h1>
+
+    <div class="cols">
+      <section>
+        <ul>
+          <li><span class="label">Object chunk</span> — parents’ fields first, then own fields</li>
+        </ul>
+        <pre class="grammar">word 0   method table (VMT chunk id)
+word 1   runtime class-name string
+word 2…  instance variables
+
+VMT[i] = string chunk of <span class="tm">method:Owner:name</span>
+an override keeps the parent’s index
+globals [0],[1],… hold each class’s VMT and name</pre>
+
+        <ul style="margin-top:8px">
+          <li><span class="label">new</span> allocates, fills the table and name, then runs constructors from <span class="kw">Object</span> down</li>
+        </ul>
+        <pre class="codeblock"><span class="kw">CREATE</span> $0, object_size
+<span class="kw">SETWORD</span> $2, 0, vmt          <span class="cm"># method table</span>
+<span class="kw">SETWORD</span> $2, 1, class_name    <span class="cm"># getClass reads this word</span>
+<span class="cm"># then default fields: int/object 0, string ""</span>
+<span class="kw">CALL</span> [$SP], method:Shape:Shape
+<span class="kw">CALL</span> [$SP], method:Rectangle:Rectangle</pre>
+
+        <ul style="margin-top:8px">
+          <li><span class="blue">Call</span> — virtual uses the table; <span class="kw">super</span> uses the owner label</li>
+        </ul>
+        <pre class="codeblock"><span class="cm"># r.toString()  — index of toString in the VMT</span>
+<span class="kw">GETWORD</span> $1, object, 0
+<span class="kw">GETWORD</span> $1, $1, index
+<span class="kw">CALL</span> [$SP], $1
+
+<span class="cm"># super.name()  — static label, no table lookup</span>
+<span class="kw">CALL</span> [$SP], method:Shape:name</pre>
+      </section>
+
+      <section>
+        <ul>
+          <li><span class="label">GetReg</span> reuses a register when the name dies here</li>
+        </ul>
+        <pre class="codeblock"><span class="kw">def</span> <span class="fn">_get_reg</span>(self, name):
+    held = self._holding(name)
+    <span class="kw">if</span> held <span class="kw">is not</span> <span class="kw">None</span> <span class="kw">and</span> name <span class="kw">not in</span> self.view.after_live:
+        <span class="kw">return</span> held
+    free = self._free_reg()
+    <span class="kw">if</span> free <span class="kw">is not</span> <span class="kw">None</span>:
+        <span class="kw">return</span> free
+    victim = self._spill_candidate()
+    self._spill(victim)
+    <span class="kw">return</span> victim</pre>
+
+        <hr class="sep">
+        <ul>
+          <li><span class="blue">Strings:</span> assignment and string arguments emit <span class="tm">COPY</span>. Return does not copy.</li>
+          <li><span class="blue">Object.toString</span> is <span class="tm">INT2STRING</span> of the chunk id.
+              <span class="blue">getClass</span> is <span class="tm">GETWORD</span> of word 1.</li>
+          <li><span class="blue">Cast:</span> null or a runtime table outside the target class
+              does <span class="tm">GETWORD $0, 0, 0</span> (interpreter status <span class="tm">28</span>).</li>
+          <li><span class="blue">Built-ins:</span> <span class="tm">print</span> → <span class="tm">WRITEI</span>/<span class="tm">WRITES</span>;
+              <span class="tm">readInt</span>/<span class="tm">readString</span> → <span class="tm">READI</span>/<span class="tm">READS</span>;
+              <span class="tm">length</span> → <span class="tm">GETSIZE</span>;
+              <span class="tm">subStr</span> clips a count past the end and yields <span class="tm">""</span> on a bad index or count.</li>
+        </ul>
+
+        <div class="box center" style="margin-top:10px">
+          startup builds every class table, then <code>CALL [$SP], fn:main</code>
+        </div>
+      </section>
+    </div>
+  </article>
+
+</body>
+</html>
