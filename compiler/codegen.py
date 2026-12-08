@@ -1,8 +1,5 @@
 """Translate a checked VYPlanguage program into VYPcode 1.0.
 
-Target rules come from the VYPa26 specification: the VYPcode machine in
-chapter 6 and the statement, expression, and class rules in chapter 4.
-Register allocation follows the code-generation lecture (VYPa08):
 
 1. Lower the program to three-address instructions.
 2. Split those instructions into basic blocks. A leader is the first
@@ -173,7 +170,7 @@ def instruction_defs_uses(quad: tuple) -> tuple[str | None, list[str]]:
 
 
 def split_blocks(quads: list[tuple]) -> list[list[tuple]]:
-    """Split three-address code into basic blocks using the lecture's leaders."""
+    """Split three-address code into basic blocks using leaders."""
     if not quads:
         return []
     leaders = {0}
@@ -985,7 +982,7 @@ class RegisterAllocator:
         self.at[dest] = ("reg", 0)
 
     def _get_reg(self, name: str) -> int:
-        """Choose a register for the left operand, as in the lecture's GetReg."""
+        """Choose a register for the left operand GetReg."""
         held = self._holding(name)
         if held is not None and name not in self.view.after_live:
             return held
