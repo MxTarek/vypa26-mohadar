@@ -126,14 +126,6 @@ def main():
         "(compiler/semantic.py), with their tests.",
     )
     pdf.ln(1)
-    h2(pdf, "Implemented extensions")
-    body(
-        pdf,
-        "No registered bonus extensions are claimed. There is no extensions "
-        "file. The target is the base language in the VYPa26 specification: "
-        "integers, strings, functions, classes, inheritance, and the built-in "
-        "operations used by the official examples.",
-    )
 
     pdf.add_page()
     h1(pdf, "1. Compiler front-end")
