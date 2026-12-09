@@ -1,3 +1,8 @@
+"""VYPa26 - VYPlanguage Compiler
+Authors: Adar Otieno (xotiena00), Mohammed Tarek (x246661)
+Parser tests: Adar Otieno (xotiena00)
+
+"""
 import unittest
 
 from compiler.lexer import LexerError

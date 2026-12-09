@@ -1,4 +1,8 @@
-"""Small building blocks for the VYPlanguage lexer."""
+"""VYPa26 - VYPlanguage Compiler
+Authors: Adar Otieno (xotiena00), Mohammed Tarek (x246661)
+Lexer: Mohammed Tarek (x246661)
+
+Small building blocks for the VYPlanguage lexer."""
 
 from dataclasses import dataclass
 

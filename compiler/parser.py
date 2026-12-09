@@ -1,4 +1,8 @@
-"""Recursive-descent parser for VYPlanguage 
+"""VYPa26 - VYPlanguage Compiler
+Authors: Adar Otieno (xotiena00), Mohammed Tarek (x246661)
+Parser: Adar Otieno (xotiena00)
+
+Recursive-descent parser for VYPlanguage 
 """
 from __future__ import annotations
 from dataclasses import dataclass

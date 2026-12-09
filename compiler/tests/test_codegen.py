@@ -1,4 +1,8 @@
-"""Run the code generator and check the VYPcode with vypint."""
+"""VYPa26 - VYPlanguage Compiler
+Authors: Adar Otieno (xotiena00), Mohammed Tarek (x246661)
+Code generator tests: Adar Otieno (xotiena00)
+
+Run the code generator and check the VYPcode with vypint."""
 
 import subprocess
 import tempfile

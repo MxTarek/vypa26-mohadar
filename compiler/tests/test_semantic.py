@@ -1,3 +1,8 @@
+"""VYPa26 - VYPlanguage Compiler
+Authors: Adar Otieno (xotiena00), Mohammed Tarek (x246661)
+Semantic analyzer tests: Mohammed Tarek (x246661)
+
+"""
 import unittest
 
 from compiler.parser import parse

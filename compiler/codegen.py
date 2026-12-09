@@ -1,4 +1,8 @@
-"""Translate a checked VYPlanguage program into VYPcode 1.0.
+"""VYPa26 - VYPlanguage Compiler
+Authors: Adar Otieno (xotiena00), Mohammed Tarek (x246661)
+Code generator: Adar Otieno (xotiena00)
+
+Translate a checked VYPlanguage program into VYPcode 1.0.
 
 
 1. Lower the program to three-address instructions.

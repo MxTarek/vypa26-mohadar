@@ -1,0 +1,65 @@
+#!/usr/bin/env python3
+"""VYPa26 - VYPlanguage Compiler
+Authors: Adar Otieno (xotiena00), Mohammed Tarek (x246661)
+Compiler driver
+
+Command-line VYPlanguage compiler: vypcomp INPUT [OUTPUT]."""
+
+import os
+import sys
+
+
+def main() -> int:
+    root = os.path.dirname(os.path.abspath(__file__))
+    if root not in sys.path:
+        sys.path.insert(0, root)
+
+    from compiler.codegen import TranslationError, compile_source
+    from compiler.lexer import LexerError
+    from compiler.parser import ParserError
+
+    if len(sys.argv) < 2 or len(sys.argv) > 3:
+        print("Usage: vypcomp INPUT_FILE [OUTPUT_FILE]", file=sys.stderr)
+        return 19
+
+    input_file = sys.argv[1]
+    output_file = sys.argv[2] if len(sys.argv) == 3 else "out.vc"
+
+    if not os.path.isfile(input_file):
+        print(f"Error: input file '{input_file}' not found", file=sys.stderr)
+        return 19
+
+    try:
+        with open(input_file, "r", encoding="utf-8") as handle:
+            source = handle.read()
+    except OSError as error:
+        print(f"Error reading input file: {error}", file=sys.stderr)
+        return 19
+
+    try:
+        code = compile_source(source)
+    except LexerError as error:
+        print(f"Lexical error: {error}", file=sys.stderr)
+        return 11
+    except ParserError as error:
+        print(f"Syntax error: {error}", file=sys.stderr)
+        return 12
+    except TranslationError as error:
+        print(str(error), file=sys.stderr)
+        return error.code
+    except Exception as error:
+        print(f"Internal error: {error}", file=sys.stderr)
+        return 19
+
+    try:
+        with open(output_file, "w", encoding="utf-8", newline="\n") as handle:
+            handle.write(code)
+    except OSError as error:
+        print(f"Error writing output file: {error}", file=sys.stderr)
+        return 19
+
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

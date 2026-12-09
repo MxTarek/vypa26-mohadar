@@ -1,4 +1,8 @@
-"""Small helpers for reporting VYPlanguage semantic errors."""
+"""VYPa26 - VYPlanguage Compiler
+Authors: Adar Otieno (xotiena00), Mohammed Tarek (x246661)
+Semantic analyzer: Mohammed Tarek (x246661)
+
+Small helpers for reporting VYPlanguage semantic errors."""
 
 TYPE_ERROR_CODE = 13
 NAME_ERROR_CODE = 14

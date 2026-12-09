@@ -1,1 +1,5 @@
 presentation/
+__pycache__/
+*.pyc
+*.zip
+
